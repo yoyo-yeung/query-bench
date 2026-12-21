@@ -380,3 +380,151 @@ GitHub Pages portfolio deployment under the documented limitations. The
 independently reproduced timing variability, composite decoding issues and
 worker cancellation behavior justify the targeted fixes and continued caution
 when interpreting benchmark results.
+
+## Additional independent final review — 21 December 2026
+
+This review started from the clean commit `096dce3` and considered the preceding
+implementation assessments historical. Source inspection covered the database
+and dataset workers, benchmark orchestration, statistics, result comparison,
+SQL filtering, application state, IndexedDB, OpenRouter integration and Pages
+workflow. The checks below were executed against this review's implementation.
+
+### Verified issues and changes
+
+| Priority | Finding and reproduction                                                                                                                                                                                                                                                                                                                                                           | Targeted resolution                                                                                                                                                                                                                                                                                                    |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| High     | With real PGlite 0.6.3, `SET extra_float_digits = -15` followed by `SELECT 1.234567::float8, 1.234568::float8` decodes both values as `1`. PostgreSQL itself evaluated the equality expression as false. Non-ISO `DateStyle` also emits ambiguous date text, for example `04/03/2025` for 4 March under SQL/DMY.                                                                   | Before a preservation-mode query, check for ISO DateStyle and positive extra_float_digits. Unsupported settings produce a query failure while keeping the configured session settings intact. The real-engine regression confirms both rejection paths and successful distinct values when safe settings are restored. |
+| High     | Under `TZ=America/New_York`, JavaScript parses PostgreSQL timestamp text `10000-03-12 02:30:00` and `10000-03-12 03:30:00` to the same instant (253408462200000 ms). Real PGlite returned those distinct wall-clock strings. Separately, V8 parsed PGlite timestamptz text for year 0001 as year 2001. The previous normalization fell back to permissive JavaScript date parsing. | Convert supported PostgreSQL date/timestamp syntax to explicit ISO syntax, including extended years and hour-only offsets. Preserve unfamiliar text as-is. Real PGlite and comparator regressions cover both early and extended years.                                                                                 |
+| High     | A database worker error or invalid response while no request was pending replaced the worker automatically. The next query could execute successfully on an empty database and be recorded as a measurement of prepared data.                                                                                                                                                      | Require a reset or regeneration before query execution following an unexpected idle worker failure. The simulated worker regression verifies that no query reaches the replacement worker before reset and that normal execution resumes after reset. Browser-wide worker exhaustion was not induced.                  |
+| Medium   | The sequential SQL comment/literal stripping removed actual calls after comment markers embedded in strings, for example `SELECT '--', random()`. The filter also matched ordinary identifiers starting with volatile function names, and omitted `localtimestamp`.                                                                                                                | Match quoted tokens and comments together, recognize the checked function names in call position, cover local time keywords, and add classifier regressions. The filter remains heuristic.                                                                                                                             |
+| Medium   | The approval checkbox retained its checked state after a change to the baseline SQL, synthetic schema, or model. A subsequent request could send context that had changed since approval.                                                                                                                                                                                          | Bind approval to the SQL, schema and model at the time the user checks the box. A Testing Library regression verifies that SQL and schema edits disable the request until renewed approval. Existing per-request consumption and prompt data restrictions are preserved.                                               |
+| Medium   | The workspace retained old query rows when generation or import replaced the database. On a failed operation, schema metadata could also describe the pre-reset state.                                                                                                                                                                                                             | Clear query rows when a database-changing dataset operation starts and refresh schema when it finishes, including failed or cancelled attempts. Clear stale import metadata at import start. The production dataset test now runs a query first and checks that its rows disappear after generation.                   |
+| Medium   | Both benchmark database workers remained allocated after a completed run, even though subsequent runs regenerate their contents and saved results contain the required data.                                                                                                                                                                                                       | Dispose both benchmark workers in the run handler's finally block, including failure and cancellation paths. The services can initialize fresh workers for another run. This reduces retained resources by design. Heap savings have not been quantified.                                                              |
+| Medium   | JSON report export converted floating-point infinity and NaN to JSON null. A real result difference between a nonfinite number and SQL NULL could therefore appear identical in exported row details.                                                                                                                                                                              | Serialize nonfinite numbers as their textual values, consistent with bigint export. A persistence/export regression checks distinct nonfinite and NULL values alongside exact bigint strings.                                                                                                                          |
+
+New runs use methodology version 4. Existing reports retain their version and
+can be opened. The precision check performs an extra local database query
+before the measured statement. Its cost is included in client elapsed time
+and excluded from worker-observed query duration. It may influence cache state,
+so measurements from the different methodology versions should be interpreted
+in their own recorded conditions.
+
+### Independent statistical and deployment assessment
+
+For the bounded sample set, review of the implementation and the known-value
+unit tests confirmed the arithmetic mean, median, sample standard deviation
+with denominator n-1, and interpolated P95. The speedup ratio is baseline mean
+divided by candidate mean. Percentage change uses baseline mean as the
+denominator. Invalid, unequal-count and zero-mean samples suppress comparative
+metrics. The production benchmark test independently recalculates these values
+from exported raw measurements. The verified-improvement flag remains a
+finite-correctness and observed-mean indicator, without statistical
+significance or reproducibility guarantees.
+
+The dependency audit against the npm advisory registry returned zero known
+vulnerabilities across the installed lockfile (389 dependency entries). Source
+inspection found that OpenRouter is the optional application network service,
+with no request during initial application load, runtime-only credentials, and
+a prompt restricted to baseline SQL and configured synthetic schema. No live
+credentialed request was made. The audited source does not directly invoke
+`eval` or use raw HTML injection. Third-party PGlite bundle eval and
+externalized node:module warnings remain visible.
+
+The Pages workflow uses Node 20, `npm ci`, local quality checks, Vite build,
+Chromium tests, and uploads `dist` for Pages deployment. Static inspection
+resolved all nine absolute `/query-bench/assets/` references in built HTML,
+JavaScript and CSS to files. The final build contains 22,385,337 bytes in total.
+
+| Artifact                   | Vite output |
+| -------------------------- | ----------: |
+| Entry JS, minified         | 4,716.27 kB |
+| Entry JS, gzip             | 1,238.57 kB |
+| Entry CSS                  |   167.08 kB |
+| Database worker            |   678.13 kB |
+| Lazy plan visualization JS |   240.42 kB |
+| PGlite WASM                | 9,465.58 kB |
+| PGlite data                | 6,298.04 kB |
+
+The build remains static and client-side. Its third-party runtime and large
+chunk warnings merit continued performance evaluation, while the actual
+browser validation exercises the bundled workers and WASM at the Pages subpath.
+
+### Remaining limitations and unverified areas
+
+- Finite correctness cases, a heuristic SQL filter, and diagnostic 32-bit
+  fingerprints cannot establish equivalence over arbitrary databases. Unknown
+  user-defined volatile functions and settings changed inside a statement can
+  still affect the result. Read-only transactions restrict persistent writes,
+  while temporary objects and session state can affect repeatability.
+- Variant preparation and warm-ups are sequential, so the baseline's warm-ups
+  occur before candidate preparation. Alternation applies to measured queries.
+  The size and direction of any resulting cache or scheduling bias were not
+  measured. No claims about production PostgreSQL performance, confidence
+  intervals, or statistically significant speedups are supported by these tests.
+- Full PGlite responses are materialized ahead of preview truncation. Large
+  comparison reports and import parsing can use substantial memory and main
+  thread time. Database reset after cancellation discards in-memory state.
+  Imports remain non-atomic and the fingerprint authenticates configuration
+  only. Performance and memory profiling at maximum dataset sizes remain open.
+- Live database contents are temporary, while configurations and reports are
+  persisted using IndexedDB. Full snapshot persistence is absent. Browser
+  recovery and compatibility behavior may vary by browser and storage policy.
+- Public GitHub Pages settings and the actual deployment were not inspected.
+  Firefox, Safari, mobile performance, accessibility and authenticated
+  OpenRouter calls remain unverified. The dependency audit covers known
+  registry advisories only.
+
+### Independently reproduced browser measurements
+
+The production Chromium category-index test used seed 42, 100 base records,
+uniform distribution, cardinality 20, batch size 250, no warm-ups, three
+measured iterations, alternating execution order, 5,000 preview limit, and
+estimated plans. Configuration fingerprint `dset-6df2dcab` and PGlite 0.6.3
+matched the earlier review's experiment. Chromium reported version
+161.0.8219.4 and four logical threads. The measured durations below are sorted
+and rounded to three decimal places in milliseconds.
+
+| Review build     | Variant   | Samples             |  Mean | Median | Sample SD |   P95 |
+| ---------------- | --------- | ------------------- | ----: | -----: | --------: | ----: |
+| First validation | Baseline  | 0.500, 0.600, 0.600 | 0.567 |  0.600 |     0.058 | 0.600 |
+| First validation | Candidate | 0.500, 0.600, 1.100 | 0.733 |  0.600 |     0.321 | 1.050 |
+| Final validation | Baseline  | 0.400, 0.500, 0.800 | 0.567 |  0.500 |     0.208 | 0.770 |
+| Final validation | Candidate | 0.300, 0.400, 1.300 | 0.667 |  0.400 |     0.551 | 1.210 |
+
+The first observed speedup was 0.773x (+29.41% change), and the final
+observed speedup was 0.850x (+17.65% change). Both runs passed all eight
+correctness cases, recorded zero failures, and reported no verified
+improvement. The browser test independently recalculated summary statistics
+from the actual exported samples and verified the improvement flag. The final
+browser test also observed the two benchmark database workers terminate,
+completed a second benchmark in the same page with one valid measurement per
+variant, and observed only the workspace database worker remaining afterwards.
+These observations establish execution and cleanup in the tested browser.
+In the final run the candidate had a lower median yet a higher mean, reflecting
+the influence of the 1.300 ms observation. Differences between the two runs
+do not establish a performance trend.
+
+### Final validation evidence
+
+| Check                                                     | Result                                                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| TypeScript                                                | Passed                                                                                                  |
+| ESLint                                                    | Passed                                                                                                  |
+| Vitest                                                    | 21 files, 85 tests passed                                                                               |
+| Timezone-sensitive correctness tests (`America/New_York`) | 15 tests passed                                                                                         |
+| Prettier                                                  | Passed                                                                                                  |
+| npm dependency tree and locked versions                   | No dependency tree problems. Installed PGlite, Vite, React, Playwright and Vitest matched the lockfile. |
+| npm advisory audit                                        | Zero known advisories                                                                                   |
+| Vite production build                                     | Passed with existing third-party warnings                                                               |
+| Production artifact inspection                            | Nine absolute asset references resolved.                                                                |
+| Chromium production E2E                                   | All 12 passed in 2.4 minutes. The first validation also passed all 12 in 2.3 minutes.                   |
+
+Commands ran using Node 20.19.2 and npm 10.8.2. The initial registry request
+was denied sandbox network access, and an approved retry succeeded. The
+Chromium checks used approved local preview server access. A scoped search of
+source and production assets found no matching OpenRouter credential pattern.
+
+The generated benchmark screenshot was restored to its starting version to
+avoid unrelated changes. All final automated checks completed successfully.
+The resulting implementation is suitable for direct GitHub Pages deployment
+as a browser-based performance laboratory within the documented limitations.

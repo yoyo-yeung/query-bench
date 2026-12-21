@@ -18,7 +18,7 @@ import { DATASET_TEMPLATES } from '../templates'
 
 type DatasetPanelProps = {
   engine: DatabaseEngineApi
-  onGenerated(): void
+  onDatabaseChanged(): void
   disabled?: boolean
   onBusyChange?(busy: boolean): void
 }
@@ -53,7 +53,7 @@ function downloadBlob(blob: Blob, filename: string): void {
 
 export function DatasetPanel({
   engine,
-  onGenerated,
+  onDatabaseChanged,
   disabled = false,
   onBusyChange,
 }: DatasetPanelProps) {
@@ -124,7 +124,6 @@ export function DatasetPanel({
           0,
         )} rows`,
       )
-      onGenerated()
     } catch (generationError) {
       if (generationError instanceof DatasetCancelledError) {
         setStatus('Generation cancelled')
@@ -135,6 +134,7 @@ export function DatasetPanel({
     } finally {
       setController(null)
       setProgress(null)
+      onDatabaseChanged()
       setBusy(false)
       onBusyChange?.(false)
     }
@@ -196,6 +196,8 @@ export function DatasetPanel({
     setBusy(true)
     onBusyChange?.(true)
     setError(null)
+    setRowCounts(null)
+    setFingerprint(null)
     setStatus('Importing dataset…')
     try {
       if (file.size > 200 * 1024 * 1024)
@@ -208,11 +210,11 @@ export function DatasetPanel({
       setRowCounts(result.rowCounts)
       setFingerprint(result.fingerprint)
       setStatus('Dataset imported')
-      onGenerated()
     } catch (importError) {
       setError(getErrorMessage(importError))
       setStatus('Import failed')
     } finally {
+      onDatabaseChanged()
       setBusy(false)
       onBusyChange?.(false)
     }

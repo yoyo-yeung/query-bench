@@ -94,12 +94,16 @@ describe('PGliteEngine', () => {
     expect(result.rows[0].payload).toContain('9007199254740993')
   })
 
-  it('distinguishes array bounds and nested timestamp precision in real results', async () => {
+  it('distinguishes array bounds and timestamp precision in real results', async () => {
     const engine = new PGliteEngine()
     engines.push(engine)
     const comparison = new ResultComparisonService()
     for (const [left, right] of [
       ["'[0:1]={1,2}'::int[]", 'ARRAY[1,2]'],
+      [
+        "'0001-01-01 00:00:00+00'::timestamptz",
+        "'2001-01-01 00:00:00+00'::timestamptz",
+      ],
       [
         "ARRAY['2025-01-01 00:00:00.000001'::timestamp]",
         "ARRAY['2025-01-01 00:00:00.000002'::timestamp]",
@@ -128,6 +132,27 @@ describe('PGliteEngine', () => {
         ).toBe('different')
       }
     }
+  })
+
+  it('rejects session settings that can collapse distinct comparison values', async () => {
+    const engine = new PGliteEngine()
+    engines.push(engine)
+    await engine.execute('SET extra_float_digits = -15', undefined, 1)
+    const sql =
+      'SELECT 1.234567::float8 AS a, 1.234568::float8 AS b, 1.234567::float8 = 1.234568::float8 AS equal'
+    const result = await engine.execute(sql, undefined, 1)
+    expect(result.rows).toEqual([{ a: 1, b: 1, equal: false }])
+    await expect(engine.execute(sql, undefined, 1, true, true)).rejects.toThrow(
+      /extra_float_digits/,
+    )
+    await engine.execute('SET extra_float_digits = 1', undefined, 1)
+    await engine.execute("SET DateStyle = 'SQL, DMY'", undefined, 1)
+    await expect(
+      engine.execute("SELECT '2025-03-04'::date", undefined, 1, true, true),
+    ).rejects.toThrow(/DateStyle/)
+    await engine.execute("SET DateStyle = 'ISO, DMY'", undefined, 1)
+    const precise = await engine.execute(sql, undefined, 1, true, true)
+    expect(precise.rows).toEqual([{ a: 1.234567, b: 1.234568, equal: false }])
   })
 
   it('reports invalid SQL and resets the in-memory database', async () => {

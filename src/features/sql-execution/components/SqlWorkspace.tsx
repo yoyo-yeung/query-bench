@@ -136,6 +136,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
     if (!hasSql || running || datasetBusy || loadingSchema) return
     setRunning(true)
     setError(null)
+    setResult(null)
     setStatus('Executing query…')
     const executedAt = new Date().toISOString()
 
@@ -432,8 +433,11 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
           <DatasetPanel
             engine={engine}
             disabled={running || loadingSchema}
-            onBusyChange={setDatasetBusy}
-            onGenerated={() => void refreshSchema()}
+            onBusyChange={(busy) => {
+              setDatasetBusy(busy)
+              if (busy) setResult(null)
+            }}
+            onDatabaseChanged={() => void refreshSchema()}
           />
           <section
             aria-labelledby="saved-heading"

@@ -184,6 +184,19 @@ describe('ResultComparisonService', () => {
     ).toBe('different')
   })
 
+  it('distinguishes extended-year wall-clock timestamps across a DST gap', () => {
+    const columns = [{ name: 'value', dataTypeId: 1114 }]
+    for (const mode of ['ordered', 'multiset'] as const) {
+      expect(
+        service.compare(
+          result([{ value: '10000-03-12 02:30:00' }], columns),
+          result([{ value: '10000-03-12 03:30:00' }], columns),
+          { mode, floatingTolerance: 0 },
+        ).status,
+      ).toBe('different')
+    }
+  })
+
   it('distinguishes subnormal floats at zero tolerance', () => {
     const columns = [{ name: 'value', dataTypeId: 701 }]
     expect(

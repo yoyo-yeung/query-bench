@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { ResultComparisonService } from '../correctness/result-comparison'
+import { createDefaultCorrectnessConfig } from '../correctness/types'
 import { calculateDatasetFingerprint } from '../dataset-generation/generation'
 import {
   deleteBenchmarkExperiment,
+  exportBenchmarkJson,
   listBenchmarkExperiments,
   saveBenchmarkExperiment,
   type SavedBenchmarkExperiment,
@@ -22,7 +25,7 @@ describe('benchmark IndexedDB persistence', () => {
     await deleteDatabase('query-bench-benchmark')
   })
 
-  it('saves, restores and deletes a benchmark run', async () => {
+  it('saves, restores, exports and deletes a benchmark run', async () => {
     const datasetConfig = {
       template: 'e-commerce' as const,
       recordCount: 10,
@@ -144,6 +147,47 @@ describe('benchmark IndexedDB persistence', () => {
 
     await saveBenchmarkExperiment(saved)
     expect(await listBenchmarkExperiments()).toEqual([saved])
+
+    const columns = [
+      { name: 'value', dataTypeId: 701 },
+      { name: 'count', dataTypeId: 20 },
+    ]
+    const baseline = {
+      columns,
+      rows: [{ value: Infinity, count: 9007199254740993n }],
+      durationMs: 1,
+      truncated: false,
+    }
+    const comparison = new ResultComparisonService().compare(
+      baseline,
+      { ...baseline, rows: [{ value: null, count: 9007199254740992n }] },
+      { mode: 'ordered', floatingTolerance: 0 },
+    )
+    const exported = exportBenchmarkJson({
+      ...run,
+      correctness: {
+        ...run.correctness,
+        status: 'failed',
+        configuredTestCount: 1,
+        failedCount: 1,
+        testCases: [
+          {
+            testCase: createDefaultCorrectnessConfig(config.datasetConfig)
+              .testCases[0],
+            status: 'different',
+            comparison,
+            executedAt: run.completedAt,
+          },
+        ],
+      },
+    })
+    const json = BenchmarkRunSchema.parse(JSON.parse(await exported.text()))
+    expect(
+      json.correctness.testCases[0].comparison?.differingRows[0],
+    ).toMatchObject({
+      baselineRow: { value: 'Infinity', count: '9007199254740993' },
+      candidateRow: { value: null, count: '9007199254740992' },
+    })
 
     await deleteBenchmarkExperiment(saved.id)
     expect(await listBenchmarkExperiments()).toEqual([])

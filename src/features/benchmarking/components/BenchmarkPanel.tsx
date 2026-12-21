@@ -226,6 +226,8 @@ export function BenchmarkPanel() {
         setStatus('Benchmark failed')
       }
     } finally {
+      baselineDatabase.dispose()
+      candidateDatabase.dispose()
       setController(null)
       setProgress(null)
     }

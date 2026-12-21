@@ -60,7 +60,10 @@ Warm-up iterations exercise the query and database state but are excluded from
 summary statistics. Raw warm-up records remain available for inspection.
 
 Warm-ups and measured queries execute in read-only transactions. Worker timing
-excludes transaction setup and commit, while client elapsed time includes both.
+excludes transaction setup, the result-precision session setting check, and
+commit. Client elapsed time includes these operations. The precision check
+requires ISO DateStyle and positive extra_float_digits before comparison queries
+run. Unsafe settings cause a query failure, preserving the variant setup settings.
 Measured iterations are repeated for prepared variants. A failed measured query is
 recorded as a failure and remains visible. It is not silently removed.
 
@@ -166,8 +169,11 @@ variant, iteration when available, timestamp, and error message.
 Setup failures stop query execution for that variant but do not prevent the
 other variant from running. A query failure during a measured iteration is
 recorded and remaining iterations continue. A query timeout or worker reset during measurement aborts the run
-because worker recovery discards its database. Methodology version 3 identifies
-the revised result decoding and comparison rules. Older saved reports remain available and can be re-run.
+because worker recovery discards its database. An unexpected worker failure
+between queries also requires an explicit reset or dataset regeneration before
+any further query can execute. Methodology version 4 identifies the revised
+precision checks, date normalization and nondeterministic-query safeguards.
+Older saved reports remain available and can be re-run.
 
 ## Reproducibility
 
@@ -183,4 +189,5 @@ portable or representative.
 
 Benchmark configurations, raw measurements, failures, summaries, and
 environment metadata are stored in IndexedDB. JSON export contains the full
-run. CSV export contains raw measurement rows.
+run. JSON export represents bigint and nonfinite numeric result values as
+strings to retain their information. CSV export contains raw measurement rows.

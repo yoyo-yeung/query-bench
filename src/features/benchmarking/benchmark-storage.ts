@@ -98,7 +98,10 @@ export function exportBenchmarkJson(run: BenchmarkRun): Blob {
       JSON.stringify(
         run,
         (_, value: unknown) =>
-          typeof value === 'bigint' ? value.toString() : value,
+          typeof value === 'bigint' ||
+          (typeof value === 'number' && !Number.isFinite(value))
+            ? String(value)
+            : value,
         2,
       ),
     ],

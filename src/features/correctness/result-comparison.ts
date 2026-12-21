@@ -502,16 +502,19 @@ function decimalWithinTolerance(
 function normaliseDate(value: unknown): string {
   if (value instanceof Date) return value.toISOString().replace(/Z$/, '000Z')
   if (typeof value === 'string') {
-    // PostgreSQL timestamp without time zone is a wall-clock value.
-    // Parse it on a fixed timeline so DST cannot collapse distinct values.
-    const timestamp = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(
-      value,
-    )
-      ? value.replace(' ', 'T') + 'Z'
-      : value
-    const parsed = Date.parse(timestamp)
+    // PostgreSQL emits space-separated timestamps and hour-only offsets.
+    // Use explicit ISO syntax to avoid host-dependent legacy date parsing.
+    const date =
+      /^(\d{4,6}|[+-]\d{6})(-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?)(Z|[+-]\d{2}(?::?\d{2})?)?)?$/.exec(
+        value,
+      )
+    if (!date) return value
+    const [, year, day, time = '00:00:00', zone = 'Z'] = date
+    const isoYear = /^\d{5,6}$/.test(year) ? `+${year.padStart(6, '0')}` : year
+    const isoZone = /^[+-]\d{2}$/.test(zone) ? `${zone}:00` : zone
+    const parsed = Date.parse(`${isoYear}${day}T${time}${isoZone}`)
     if (Number.isFinite(parsed)) {
-      const fraction = /\.(\d+)(?=Z|[+-]\d|$)/.exec(value)?.[1] ?? ''
+      const fraction = /\.(\d+)$/.exec(time)?.[1] ?? ''
       return new Date(parsed)
         .toISOString()
         .replace(/Z$/, fraction.slice(3).padEnd(3, '0') + 'Z')

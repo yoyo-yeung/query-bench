@@ -33,7 +33,9 @@ export function AiAssistantPanel({
   const [controller, setController] = useState<AbortController | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState('AI optional')
-  const [approved, setApproved] = useState(false)
+  const [approvedContext, setApprovedContext] = useState<string | null>(null)
+  const contextIdentity = JSON.stringify([baselineSql, schema, model])
+  const approved = approvedContext === contextIdentity
 
   const loadModels = async () => {
     setError(null)
@@ -46,7 +48,7 @@ export function AiAssistantPanel({
 
   const request = async () => {
     if (!approved) return
-    setApproved(false)
+    setApprovedContext(null)
     setError(null)
     setProposals([])
     setPendingProposal(null)
@@ -171,7 +173,9 @@ export function AiAssistantPanel({
         <input
           type="checkbox"
           checked={approved}
-          onChange={(event) => setApproved(event.target.checked)}
+          onChange={(event) =>
+            setApprovedContext(event.target.checked ? contextIdentity : null)
+          }
         />
         I approve sending the current baseline SQL and schema to OpenRouter.
       </label>

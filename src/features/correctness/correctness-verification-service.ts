@@ -345,7 +345,7 @@ export function isSupportedReadOnlyQuery(sql: string): boolean {
 
 export function isNondeterministicQuery(sql: string): boolean {
   const normalized = stripCommentsAndLiterals(sql, true)
-  return /\b(random|gen_random_uuid|now|clock_timestamp|statement_timestamp|transaction_timestamp|current_timestamp|current_date|current_time|timeofday|nextval|currval|setval|txid_current|pg_current_xact_id|pg_advisory_lock|pg_advisory_xact_lock|pg_sleep|set_config)\s*(?:\(\s*\))?/i.test(
+  return /\b(?:(?:random|random_normal|gen_random_uuid|uuidv4|uuidv7|now|clock_timestamp|statement_timestamp|transaction_timestamp|timeofday|nextval|currval|setval|txid_current|pg_current_xact_id|pg_advisory_lock|pg_advisory_xact_lock|pg_sleep|set_config)\s*\(|(?:current_timestamp|current_date|current_time|localtimestamp|localtime)\b)/i.test(
     normalized,
   )
 }
@@ -354,9 +354,13 @@ function stripCommentsAndLiterals(
   sql: string,
   preserveIdentifiers = false,
 ): string {
+  // Match comments and quoted tokens together so comment markers inside a
+  // literal cannot hide SQL that follows it.
   return sql
-    .replace(/--.*$/gm, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/'(?:''|[^'])*'/g, '')
-    .replace(/"((?:""|[^"])*)"/g, preserveIdentifiers ? '$1' : '')
+    .replace(
+      /--[^\r\n]*|\/\*[\s\S]*?\*\/|\$([a-z_][a-z_0-9]*|)\$[\s\S]*?\$\1\$|'(?:''|[^'])*'|"((?:""|[^"])*)"/gi,
+      (_, _dollarTag: string | undefined, identifier: string | undefined) =>
+        preserveIdentifiers && identifier !== undefined ? identifier : ' ',
+    )
+    .trim()
 }

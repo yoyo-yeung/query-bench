@@ -49,6 +49,19 @@ export class PGliteEngine {
       },
     }
     const execute = async (connection: Pick<PGlite, 'query'>) => {
+      if (preserveJson) {
+        const settings = await connection.query<{
+          date_style: string
+          float_digits: number
+        }>(`SELECT current_setting('DateStyle') AS date_style,
+                   current_setting('extra_float_digits')::int AS float_digits`)
+        const { date_style, float_digits } = settings.rows[0]
+        if (!date_style.startsWith('ISO,') || float_digits < 1) {
+          throw new Error(
+            'Benchmark comparisons require ISO DateStyle and extra_float_digits >= 1 to preserve result precision.',
+          )
+        }
+      }
       const start = performance.now()
       const response = await connection.query<Record<string, unknown>>(
         sql,

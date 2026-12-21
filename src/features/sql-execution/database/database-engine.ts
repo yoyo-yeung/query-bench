@@ -84,6 +84,7 @@ export class QueryTimeoutError extends DatabaseResetError {
 export class DatabaseEngine implements DatabaseEngineApi {
   private worker: WorkerLike | null = null
   private initialized = false
+  private requiresReset = false
   private recoveryPromise: Promise<void> | null = null
   private readonly pending = new Map<string, PendingRequest>()
   private requestCounter = 0
@@ -130,6 +131,11 @@ export class DatabaseEngine implements DatabaseEngineApi {
     options: ExecuteQueryOptions = {},
   ): Promise<QueryResult> {
     await this.initialize()
+    if (this.requiresReset) {
+      throw new DatabaseResetError(
+        'The database worker failed between requests. Reset or regenerate the database before continuing.',
+      )
+    }
     const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs
     const maxRows = options.maxRows ?? this.defaultMaxRows
     const responsePromise = this.sendRequest(
@@ -161,6 +167,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
         'The database worker returned an unexpected response.',
       )
     }
+    this.requiresReset = false
   }
 
   async introspect(): Promise<DatabaseSchema> {
@@ -209,6 +216,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
   }
 
   dispose(): void {
+    this.requiresReset = false
     this.terminateWorker()
     for (const pending of this.pending.values()) {
       if (pending.timeout) clearTimeout(pending.timeout)
@@ -281,6 +289,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
       const error = new DatabaseResetError(
         event.message || 'The database worker failed.',
       )
+      this.requiresReset ||= this.pending.size === 0
       this.rejectAll(error)
       void this.recover().catch((recoveryError: unknown) => {
         console.error(
@@ -296,6 +305,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
   private handleMessage(data: unknown): void {
     const parsed = WorkerResponseSchema.safeParse(data)
     if (!parsed.success) {
+      this.requiresReset ||= this.pending.size === 0
       this.rejectAll(
         new DatabaseResetError(
           'The database worker returned an invalid response.',

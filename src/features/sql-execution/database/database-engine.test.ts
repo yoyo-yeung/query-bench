@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   DatabaseEngine,
+  DatabaseResetError,
   QueryTimeoutError,
   type WorkerLike,
 } from './database-engine'
@@ -89,6 +90,11 @@ class FakeWorker implements WorkerLike {
     for (const listener of this.messageListeners) listener(event)
   }
 
+  emitError(): void {
+    const event = new ErrorEvent('error', { message: 'Worker failed' })
+    for (const listener of this.errorListeners) listener(event)
+  }
+
   emitRaw(data: unknown): void {
     const event = { data } as MessageEvent<unknown>
     for (const listener of this.messageListeners) listener(event)
@@ -151,6 +157,26 @@ describe('DatabaseEngine', () => {
     await vi.waitFor(() => expect(workers).toHaveLength(2))
     engine.dispose()
   })
+
+  it.each(['invalid response', 'worker error'] as const)(
+    'requires a fresh reset after an idle %s',
+    async (failure) => {
+      const { factory, workers } = createWorkerFactory()
+      const engine = new DatabaseEngine(factory)
+      await engine.execute('SELECT 42')
+      if (failure === 'invalid response') workers[0].emitRaw({ invalid: true })
+      else workers[0].emitError()
+      await expect(engine.execute('SELECT 42')).rejects.toBeInstanceOf(
+        DatabaseResetError,
+      )
+      expect(workers[1].posted.map((request) => request.type)).toEqual(['init'])
+      await engine.reset()
+      await expect(engine.execute('SELECT 42')).resolves.toMatchObject({
+        rows: [{ answer: 42 }],
+      })
+      engine.dispose()
+    },
+  )
 
   it('cancels a query and recovers by replacing the worker', async () => {
     const { factory, workers } = createWorkerFactory(true)

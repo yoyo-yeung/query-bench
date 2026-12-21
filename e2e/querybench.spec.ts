@@ -185,6 +185,15 @@ test('runs a benchmark', async ({ page }) => {
     path: 'docs/screenshots/querybench-benchmark.png',
     fullPage: true,
   })
+
+  // Only the workspace database worker should remain after each benchmark.
+  const databaseWorkerCount = () =>
+    page.workers().filter((worker) => worker.url().includes('database.worker'))
+      .length
+  await expect.poll(databaseWorkerCount).toBe(1)
+  await runBenchmark(page, { correctness: false, measuredIterations: 1 })
+  await expect(page.getByText(/1\/1 valid/)).toHaveCount(2)
+  await expect.poll(databaseWorkerCount).toBe(1)
 })
 
 test('compares baseline and candidate execution plans', async ({ page }) => {
@@ -305,11 +314,20 @@ test('generates and imports a synthetic JSON dataset in the production workspace
 }) => {
   await openApp(page)
   const dataset = page.getByRole('region', { name: 'Dataset generation' })
+  await setMonacoValue(page, 'SQL editor', 'SELECT 42 AS previous_result')
+  await page.getByRole('button', { name: 'Run query' }).click()
+  await expect(
+    page.getByRole('cell', { name: '42', exact: true }),
+  ).toBeVisible()
   await dataset.getByRole('button', { name: '100', exact: true }).click()
   await dataset.getByRole('button', { name: 'Generate', exact: true }).click()
   await expect(dataset.getByText('Generated 1320 rows')).toBeVisible({
     timeout: 60_000,
   })
+  await expect(page.getByRole('cell', { name: '42', exact: true })).toHaveCount(
+    0,
+  )
+  await expect(page.getByText('Run a query to see results.')).toBeVisible()
 
   const downloadPromise = page.waitForEvent('download')
   await dataset.getByRole('button', { name: 'Export generated JSON' }).click()

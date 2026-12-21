@@ -44,7 +44,14 @@ Normalization limitations:
 
 - Scalar timestamps are requested as PostgreSQL text and normalization preserves
   microseconds. Composite text comparisons can conservatively report different
-  representations as mismatches.
+  representations as mismatches. Date and timezone-less timestamp years beyond
+  9999 are parsed using an explicit extended ISO year and UTC timeline when
+  supported by JavaScript. Ordinary timezone offsets are converted to explicit
+  ISO syntax, avoiding JavaScript legacy parsing of early years. Unrecognized
+  date formats are compared as text.
+- Comparison queries require ISO DateStyle and positive extra_float_digits,
+  since alternate date formats and reduced float output precision can collapse
+  distinct PostgreSQL values. Settings are checked before query execution.
 - ISO parsing can normalize timezone offsets, but cannot recover original
   timezone metadata.
 - Numeric tolerance is an absolute decimal tolerance. It is not a relative
@@ -84,15 +91,16 @@ queries, and unsupported statement forms.
 
 The service explicitly excludes known nondeterministic operations including:
 
-- `random()`, `gen_random_uuid()`
+- `random()`, `random_normal()`, `gen_random_uuid()`, `uuidv4()`, `uuidv7()`
 - `now()`, `clock_timestamp()`, `statement_timestamp()`
 - `transaction_timestamp()`, `current_timestamp`, `current_date`,
-  `current_time`
+  `current_time`, `localtimestamp`, `localtime`
 - `nextval()`, `currval()`, `setval()`
 - advisory locks, `pg_sleep()`, and `set_config()`
 
-Other volatile user-defined functions cannot always be identified from SQL
-text. A query that invokes an unknown volatile function is therefore not
+The SQL text filter handles ordinary quoted strings, dollar-quoted strings
+and comments in a single pass. It remains a heuristic and cannot identify
+all PostgreSQL syntax or volatile user-defined functions. A query that invokes an unknown volatile function is therefore not
 guaranteed to be comparable.
 
 ## Reporting
