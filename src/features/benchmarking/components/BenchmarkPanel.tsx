@@ -8,13 +8,18 @@ import {
   YAxis,
 } from 'recharts'
 import { DatabaseEngine } from '../../sql-execution/database/database-engine'
+import type { WorkspaceSnapshot } from '../../sql-execution/database/protocol'
+import { isSupportedReadOnlyQuery } from '../../correctness/correctness-verification-service'
 import { SqlEditor } from '../../sql-execution/components/SqlEditor'
 import { DatasetService } from '../../dataset-generation/dataset-service'
 
 import { AiAssistantPanel } from '../../ai-assistant/components/AiAssistantPanel'
 import { useTheme } from '../../../app/theme-context'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
-import type { DatasetConfig } from '../../dataset-generation/types'
+import {
+  DatasetConfigSchema,
+  type DatasetConfig,
+} from '../../dataset-generation/types'
 import { DATASET_TEMPLATES } from '../../dataset-generation/templates'
 import {
   createDefaultCorrectnessConfig,
@@ -31,6 +36,7 @@ import {
 } from '../benchmark-storage'
 import {
   BENCHMARK_METHODOLOGY_VERSION,
+  WORKSPACE_BENCHMARK_METHODOLOGY_VERSION,
   BenchmarkExperimentConfigSchema,
   PGLITE_ENGINE_VERSION,
   type BenchmarkExperimentConfig,
@@ -139,7 +145,19 @@ const ExecutionPlanComparison = lazy(async () => ({
   ).ExecutionPlanComparison,
 }))
 
-export function BenchmarkPanel() {
+type BenchmarkSource = 'generated' | 'workspace'
+
+type BenchmarkPanelProps = {
+  workspaceSql: string
+  workspaceBusy: boolean
+  captureWorkspaceSnapshot(): Promise<WorkspaceSnapshot>
+}
+
+export function BenchmarkPanel({
+  workspaceSql,
+  workspaceBusy,
+  captureWorkspaceSnapshot,
+}: BenchmarkPanelProps) {
   const { theme } = useTheme()
   const [baselineDatabase] = useState(() => new DatabaseEngine())
   const [candidateDatabase] = useState(() => new DatabaseEngine())
@@ -154,6 +172,7 @@ export function BenchmarkPanel() {
   )
   const [config, setConfig] =
     useState<BenchmarkExperimentConfig>(DEFAULT_CONFIG)
+  const [source, setSource] = useState<BenchmarkSource>('generated')
   const [run, setRun] = useState<BenchmarkRun | null>(null)
   const [history, setHistory] = useState<SavedBenchmarkExperiment[]>([])
   const [progress, setProgress] = useState<BenchmarkProgress | null>(null)
@@ -196,7 +215,51 @@ export function BenchmarkPanel() {
     })
   }
 
-  const startBenchmark = async (nextConfig = config) => {
+  const selectSource = (nextSource: BenchmarkSource) => {
+    setSource(nextSource)
+    setRun(null)
+    setError(null)
+    setStatus('Ready')
+    setConfig((current) => {
+      const query = isSupportedReadOnlyQuery(workspaceSql) ? workspaceSql : ''
+      const generatorConfig = DatasetConfigSchema.safeParse(
+        current.datasetConfig,
+      )
+      const datasetConfig =
+        nextSource === 'workspace' && !generatorConfig.success
+          ? DEFAULT_CONFIG.datasetConfig
+          : current.datasetConfig
+      return {
+        ...current,
+        name:
+          nextSource === 'workspace'
+            ? 'Workspace comparison'
+            : DEFAULT_CONFIG.name,
+        description:
+          nextSource === 'workspace'
+            ? 'Compare queries against the current workspace database.'
+            : DEFAULT_CONFIG.description,
+        workspaceSnapshot: undefined,
+        datasetConfig,
+        datasetFingerprint: calculateDatasetFingerprint(datasetConfig),
+        baselineSql:
+          nextSource === 'workspace' ? query : DEFAULT_CONFIG.baselineSql,
+        candidateSql:
+          nextSource === 'workspace' ? query : DEFAULT_CONFIG.candidateSql,
+        baselineSetupSql: '',
+        candidateSetupSql:
+          nextSource === 'workspace' ? '' : DEFAULT_CONFIG.candidateSetupSql,
+        correctnessConfig: {
+          ...current.correctnessConfig,
+          testCases: createDefaultCorrectnessConfig(datasetConfig).testCases,
+        },
+      }
+    })
+  }
+
+  const startBenchmark = async (nextConfig = config, nextSource = source) => {
+    if (controller || (nextSource === 'workspace' && workspaceBusy)) return
+    setSource(nextSource)
     const parsed = BenchmarkExperimentConfigSchema.safeParse(nextConfig)
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Invalid benchmark config.')
@@ -209,9 +272,20 @@ export function BenchmarkPanel() {
     setRun(null)
     setError(null)
     setProgress(null)
-    setStatus('Running benchmark…')
+    setStatus(
+      nextSource === 'workspace'
+        ? 'Capturing workspace…'
+        : 'Running benchmark…',
+    )
     try {
+      const snapshot =
+        nextSource === 'workspace'
+          ? await captureWorkspaceSnapshot()
+          : undefined
+      if (abortController.signal.aborted) throw new BenchmarkCancelledError()
+      setStatus('Running benchmark…')
       const nextRun = await service.run(parsed.data, {
+        workspaceSnapshot: snapshot,
         signal: abortController.signal,
         onProgress: setProgress,
       })
@@ -321,12 +395,55 @@ export function BenchmarkPanel() {
             key={showcase.name}
             type="button"
             disabled={controller !== null}
-            onClick={() => void startBenchmark(showcase)}
+            onClick={() => void startBenchmark(showcase, 'generated')}
             className="rounded-md border border-cyan-400/40 px-3 py-2 text-xs text-cyan-300 disabled:opacity-40"
           >
             {showcase.name}
           </button>
         ))}
+      </div>
+      <div className="mt-4 rounded-lg border border-slate-700 bg-slate-950 p-3">
+        <label className="block text-xs font-medium text-slate-300">
+          Benchmark data source
+          <select
+            value={source}
+            disabled={controller !== null}
+            onChange={(event) =>
+              selectSource(
+                event.target.value === 'workspace' ? 'workspace' : 'generated',
+              )
+            }
+            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-200 sm:max-w-xs"
+          >
+            <option value="generated">Generated dataset template</option>
+            <option value="workspace">Current workspace tables</option>
+          </select>
+        </label>
+        {source === 'workspace' ? (
+          <>
+            <p className="mt-2 text-xs leading-5 text-slate-400">
+              Each run takes a fresh snapshot of your current workspace tables,
+              data and indexes. Both variants receive independent copies.
+              Correctness is checked against this snapshot.
+            </p>
+            <button
+              type="button"
+              disabled={
+                controller !== null || !isSupportedReadOnlyQuery(workspaceSql)
+              }
+              onClick={() =>
+                setConfig((current) => ({
+                  ...current,
+                  baselineSql: workspaceSql,
+                  candidateSql: workspaceSql,
+                }))
+              }
+              className="mt-2 rounded-md border border-slate-700 px-3 py-2 text-xs text-cyan-300 disabled:opacity-40"
+            >
+              Use current workspace query
+            </button>
+          </>
+        ) : null}
       </div>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <label className="text-xs text-slate-400">
@@ -358,48 +475,52 @@ export function BenchmarkPanel() {
       </div>
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="text-xs text-slate-400">
-          Dataset template
-          <select
-            value={config.datasetConfig.template}
-            onChange={(event) =>
-              updateDatasetConfig(
-                'template',
-                event.target.value as DatasetConfig['template'],
-              )
-            }
-            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
-          >
-            <option value="e-commerce">E-commerce</option>
-            <option value="inventory">Inventory</option>
-            <option value="event-analytics">Event analytics</option>
-          </select>
-        </label>
-        <label className="text-xs text-slate-400">
-          Records
-          <input
-            type="number"
-            min="1"
-            max="100000"
-            value={config.datasetConfig.recordCount}
-            onChange={(event) =>
-              updateDatasetConfig('recordCount', Number(event.target.value))
-            }
-            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
-          />
-        </label>
-        <label className="text-xs text-slate-400">
-          Seed
-          <input
-            type="number"
-            min="0"
-            value={config.datasetConfig.seed}
-            onChange={(event) =>
-              updateDatasetConfig('seed', Number(event.target.value))
-            }
-            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
-          />
-        </label>
+        {source === 'generated' ? (
+          <>
+            <label className="text-xs text-slate-400">
+              Dataset template
+              <select
+                value={config.datasetConfig.template}
+                onChange={(event) =>
+                  updateDatasetConfig(
+                    'template',
+                    event.target.value as DatasetConfig['template'],
+                  )
+                }
+                className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
+              >
+                <option value="e-commerce">E-commerce</option>
+                <option value="inventory">Inventory</option>
+                <option value="event-analytics">Event analytics</option>
+              </select>
+            </label>
+            <label className="text-xs text-slate-400">
+              Records
+              <input
+                type="number"
+                min="1"
+                max="100000"
+                value={config.datasetConfig.recordCount}
+                onChange={(event) =>
+                  updateDatasetConfig('recordCount', Number(event.target.value))
+                }
+                className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
+              />
+            </label>
+            <label className="text-xs text-slate-400">
+              Seed
+              <input
+                type="number"
+                min="0"
+                value={config.datasetConfig.seed}
+                onChange={(event) =>
+                  updateDatasetConfig('seed', Number(event.target.value))
+                }
+                className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
+              />
+            </label>
+          </>
+        ) : null}
         <label className="text-xs text-slate-400">
           Warm-ups
           <input
@@ -617,8 +738,10 @@ export function BenchmarkPanel() {
         </label>
       </div>
       <p className="mt-2 text-[11px] text-slate-500">
-        {config.correctnessConfig.testCases.length} controlled dataset cases ·
-        finite tests do not prove mathematical equivalence
+        {source === 'workspace'
+          ? '1 captured workspace case'
+          : `${config.correctnessConfig.testCases.length} controlled dataset cases`}{' '}
+        · finite tests do not prove mathematical equivalence
       </p>
 
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
@@ -687,7 +810,9 @@ export function BenchmarkPanel() {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={controller !== null}
+          disabled={
+            controller !== null || (source === 'workspace' && workspaceBusy)
+          }
           onClick={() => void startBenchmark()}
           className="rounded-md bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-40"
         >
@@ -779,31 +904,33 @@ export function BenchmarkPanel() {
         </div>
       ) : null}
 
-      <AiAssistantPanel
-        schema={DATASET_TEMPLATES[config.datasetConfig.template].tables.map(
-          (table) => ({
-            schemaName: 'public',
-            tableName: table.name,
-            tableType: 'BASE TABLE',
-            columns: table.columns.map((column, index) => ({
-              name: column.name,
-              dataType: column.type,
-              isNullable: column.nullable,
-              defaultValue: null,
-              ordinalPosition: index + 1,
-            })),
-          }),
-        )}
-        baselineSql={config.baselineSql}
-        onApplyProposal={(proposal) => {
-          setConfig((current) => ({
-            ...current,
-            candidateSql: proposal.candidateSql,
-            candidateSetupSql: proposal.setupSql ?? '',
-          }))
-          setStatus('AI proposal applied; run benchmark to verify')
-        }}
-      />
+      {source === 'generated' ? (
+        <AiAssistantPanel
+          schema={DATASET_TEMPLATES[config.datasetConfig.template].tables.map(
+            (table) => ({
+              schemaName: 'public',
+              tableName: table.name,
+              tableType: 'BASE TABLE',
+              columns: table.columns.map((column, index) => ({
+                name: column.name,
+                dataType: column.type,
+                isNullable: column.nullable,
+                defaultValue: null,
+                ordinalPosition: index + 1,
+              })),
+            }),
+          )}
+          baselineSql={config.baselineSql}
+          onApplyProposal={(proposal) => {
+            setConfig((current) => ({
+              ...current,
+              candidateSql: proposal.candidateSql,
+              candidateSetupSql: proposal.setupSql ?? '',
+            }))
+            setStatus('AI proposal applied; run benchmark to verify')
+          }}
+        />
+      ) : null}
 
       {history.length > 0 ? (
         <div className="mt-5 border-t border-slate-800 pt-4">
@@ -817,8 +944,14 @@ export function BenchmarkPanel() {
             >
               <button
                 type="button"
+                disabled={controller !== null}
                 onClick={() => {
                   setConfig(experiment.config)
+                  setSource(
+                    experiment.config.workspaceSnapshot
+                      ? 'workspace'
+                      : 'generated',
+                  )
                   setRun(experiment.run)
                 }}
                 className="text-left text-xs text-slate-300"
@@ -844,6 +977,14 @@ function BenchmarkSummaryView({ run }: { run: BenchmarkRun }) {
   const summary = run.summary
   return (
     <div>
+      {run.config.workspaceSnapshot ? (
+        <p className="mb-3 text-xs text-slate-400">
+          Workspace snapshot ·{' '}
+          {new Date(run.config.workspaceSnapshot.capturedAt).toLocaleString()} ·{' '}
+          {(run.config.workspaceSnapshot.sizeBytes / (1024 * 1024)).toFixed(2)}{' '}
+          MiB
+        </p>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <StatisticsCard title="Baseline" statistics={summary.baseline} />
         <StatisticsCard title="Candidate" statistics={summary.candidate} />
@@ -872,7 +1013,10 @@ function BenchmarkSummaryView({ run }: { run: BenchmarkRun }) {
         <Metric
           label="Verified improvement"
           value={
-            run.config.methodologyVersion < BENCHMARK_METHODOLOGY_VERSION
+            run.config.methodologyVersion <
+            (run.config.workspaceSnapshot
+              ? WORKSPACE_BENCHMARK_METHODOLOGY_VERSION
+              : BENCHMARK_METHODOLOGY_VERSION)
               ? 'Re-run required'
               : summary.candidateVerifiedImprovement
                 ? 'Yes'
@@ -949,9 +1093,9 @@ function CorrectnessReportView({ report }: { report: CorrectnessReport }) {
           </summary>
           <div className="border-t border-slate-800 px-3 py-3 text-[11px] text-slate-500">
             <p>
-              Dataset: {testCase.testCase.datasetConfig.template} ·{' '}
-              {testCase.testCase.datasetConfig.recordCount} records · seed{' '}
-              {testCase.testCase.datasetConfig.seed}
+              {testCase.testCase.workspaceSnapshot
+                ? `Workspace snapshot · captured ${new Date(testCase.testCase.workspaceSnapshot.capturedAt).toLocaleString()}`
+                : `Dataset: ${testCase.testCase.datasetConfig.template} · ${testCase.testCase.datasetConfig.recordCount} records · seed ${testCase.testCase.datasetConfig.seed}`}
             </p>
             {testCase.reason ? (
               <p className="mt-2 text-amber-300">{testCase.reason}</p>

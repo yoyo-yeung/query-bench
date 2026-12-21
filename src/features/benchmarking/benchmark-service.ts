@@ -2,7 +2,10 @@ import {
   DatabaseResetError,
   type DatabaseEngineApi,
 } from '../sql-execution/database/database-engine'
-import type { QueryResult } from '../sql-execution/database/protocol'
+import {
+  WorkspaceSnapshotSchema,
+  type QueryResult,
+} from '../sql-execution/database/protocol'
 import {
   DatasetService,
   type DatasetGenerationOptions,
@@ -10,6 +13,7 @@ import {
 import {
   BenchmarkExperimentConfigSchema,
   BENCHMARK_METHODOLOGY_VERSION,
+  WORKSPACE_BENCHMARK_METHODOLOGY_VERSION,
   PGLITE_ENGINE_VERSION,
   type BenchmarkExperimentConfig,
   type BenchmarkFailure,
@@ -83,9 +87,39 @@ export class BenchmarkService {
     input: BenchmarkExperimentConfig,
     options: BenchmarkRunOptions = {},
   ): Promise<BenchmarkRun> {
+    const snapshot = options.workspaceSnapshot
+      ? WorkspaceSnapshotSchema.parse(options.workspaceSnapshot)
+      : undefined
+    if (input.workspaceSnapshot && !snapshot) {
+      throw new Error(
+        'Capture the current workspace before running this benchmark.',
+      )
+    }
+    const snapshotConfig = snapshot
+      ? {
+          workspaceSnapshot: snapshot.metadata,
+          datasetFingerprint: snapshot.metadata.fingerprint,
+          correctnessConfig: {
+            ...input.correctnessConfig,
+            testCases: [
+              {
+                id: snapshot.metadata.fingerprint,
+                label: 'Captured workspace dataset',
+                scenario: 'original' as const,
+                datasetConfig: input.datasetConfig,
+                datasetFingerprint: snapshot.metadata.fingerprint,
+                workspaceSnapshot: snapshot.metadata,
+              },
+            ],
+          },
+        }
+      : {}
     const config = BenchmarkExperimentConfigSchema.parse({
       ...input,
-      methodologyVersion: BENCHMARK_METHODOLOGY_VERSION,
+      ...snapshotConfig,
+      methodologyVersion: snapshot
+        ? WORKSPACE_BENCHMARK_METHODOLOGY_VERSION
+        : BENCHMARK_METHODOLOGY_VERSION,
       databaseEngineVersion: `PGlite ${PGLITE_ENGINE_VERSION}`,
     })
     const startedAt = new Date().toISOString()
@@ -242,6 +276,7 @@ export class BenchmarkService {
       {
         signal: options.signal,
         timeoutMs: config.executionLimits.queryTimeoutMs,
+        workspaceSnapshot: options.workspaceSnapshot,
         onProgress: (completed, total, label) =>
           options.onProgress?.({
             phase: 'complete',
@@ -348,11 +383,20 @@ export class BenchmarkService {
     }
 
     try {
-      const datasetResult = await runtime.datasetService.generate(
-        config.datasetConfig,
-        datasetOptions,
-      )
-      datasetDurationMs = datasetResult.durationMs
+      if (config.workspaceSnapshot) {
+        const snapshot = options.workspaceSnapshot
+        if (!snapshot || !runtime.database.restoreSnapshot) {
+          throw new Error('Workspace snapshot restoration is unavailable.')
+        }
+        await runtime.database.restoreSnapshot(snapshot.blob)
+        datasetDurationMs = performance.now() - datasetStart
+      } else {
+        const datasetResult = await runtime.datasetService.generate(
+          config.datasetConfig,
+          datasetOptions,
+        )
+        datasetDurationMs = datasetResult.durationMs
+      }
     } catch (error) {
       datasetDurationMs = performance.now() - datasetStart
       setupStatus = 'failure'

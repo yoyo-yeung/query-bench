@@ -4,6 +4,10 @@ import {
   type DatasetConfig,
 } from '../dataset-generation/types'
 import { calculateDatasetFingerprint } from '../dataset-generation/generation'
+import {
+  WorkspaceSnapshotMetadataSchema,
+  type WorkspaceSnapshot,
+} from '../sql-execution/database/protocol'
 
 export const ResultComparisonModeSchema = z.enum(['ordered', 'multiset'])
 export type ResultComparisonMode = z.infer<typeof ResultComparisonModeSchema>
@@ -88,12 +92,16 @@ export const CorrectnessTestCaseSchema = z
     label: z.string().min(1),
     scenario: CorrectnessScenarioSchema,
     datasetConfig: DatasetConfigSchema,
-    datasetFingerprint: z.string().regex(/^dset-[0-9a-f]{8}$/),
+    datasetFingerprint: z
+      .string()
+      .regex(/^(dset-[0-9a-f]{8}|snapshot-[0-9a-f]{64})$/),
+    workspaceSnapshot: WorkspaceSnapshotMetadataSchema.optional(),
   })
   .superRefine((testCase, context) => {
     if (
       testCase.datasetFingerprint !==
-      calculateDatasetFingerprint(testCase.datasetConfig)
+      (testCase.workspaceSnapshot?.fingerprint ??
+        calculateDatasetFingerprint(testCase.datasetConfig))
     ) {
       context.addIssue({
         code: 'custom',
@@ -160,6 +168,7 @@ export type CorrectnessReport = z.infer<typeof CorrectnessReportSchema>
 export type CorrectnessVerificationOptions = {
   signal?: AbortSignal
   timeoutMs?: number
+  workspaceSnapshot?: WorkspaceSnapshot
   onProgress?(completed: number, total: number, label: string): void
 }
 

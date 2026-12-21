@@ -104,8 +104,9 @@ export function WelcomeGuide() {
               Open <strong>Benchmarks</strong> and choose{' '}
               <strong>Index comparison</strong> or{' '}
               <strong>Join aggregation comparison</strong> to run a prepared
-              experiment. For a custom comparison, enter baseline and candidate
-              SQL, keep correctness verification enabled, and select{' '}
+              experiment. To benchmark your own tables, select{' '}
+              <strong>Current workspace tables</strong> as the data source,
+              enter baseline and candidate SQL, and select{' '}
               <strong>Start benchmark</strong>.
             </p>
           </li>

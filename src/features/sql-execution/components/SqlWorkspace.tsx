@@ -4,7 +4,11 @@ import {
   DatabaseEngine,
   type DatabaseEngineApi,
 } from '../database/database-engine'
-import type { DatabaseSchema, QueryResult } from '../database/protocol'
+import type {
+  DatabaseSchema,
+  QueryResult,
+  WorkspaceSnapshot,
+} from '../database/protocol'
 import {
   deleteExperiment,
   listExperiments,
@@ -81,6 +85,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
   const [error, setError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
   const [datasetBusy, setDatasetBusy] = useState(false)
+  const [snapshotBusy, setSnapshotBusy] = useState(false)
   const [loadingSchema, setLoadingSchema] = useState(true)
   const [status, setStatus] = useState('Starting browser database…')
 
@@ -134,7 +139,8 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
   }
 
   const executeQuery = async () => {
-    if (!hasSql || running || datasetBusy || loadingSchema) return
+    if (!hasSql || running || datasetBusy || loadingSchema || snapshotBusy)
+      return
     setRunning(true)
     setError(null)
     setResult(null)
@@ -273,6 +279,26 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
     }
   }
 
+  const captureWorkspaceSnapshot = async (): Promise<WorkspaceSnapshot> => {
+    if (
+      running ||
+      datasetBusy ||
+      loadingSchema ||
+      snapshotBusy ||
+      !engine.snapshot
+    ) {
+      throw new Error(
+        'Wait for the workspace database to be ready before benchmarking it.',
+      )
+    }
+    setSnapshotBusy(true)
+    try {
+      return await engine.snapshot()
+    } finally {
+      setSnapshotBusy(false)
+    }
+  }
+
   const recentHistory = useMemo(() => history.slice(0, 8), [history])
 
   return (
@@ -308,7 +334,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
             </span>
             <span
               aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${error ? 'bg-red-400' : running || datasetBusy || loadingSchema ? 'bg-amber-400' : 'bg-emerald-400'}`}
+              className={`h-2 w-2 rounded-full ${error ? 'bg-red-400' : running || datasetBusy || loadingSchema || snapshotBusy ? 'bg-amber-400' : 'bg-emerald-400'}`}
             />
           </div>
         </div>
@@ -367,7 +393,13 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               <button
                 type="button"
                 onClick={() => void executeQuery()}
-                disabled={!hasSql || running || datasetBusy || loadingSchema}
+                disabled={
+                  !hasSql ||
+                  running ||
+                  datasetBusy ||
+                  loadingSchema ||
+                  snapshotBusy
+                }
                 className="rounded-md bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Run query
@@ -393,7 +425,9 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               <button
                 type="button"
                 onClick={() => void loadSampleDatabase()}
-                disabled={running || datasetBusy || loadingSchema}
+                disabled={
+                  running || datasetBusy || loadingSchema || snapshotBusy
+                }
                 className="text-xs text-cyan-300 disabled:opacity-40"
               >
                 Load sample
@@ -401,7 +435,9 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               <button
                 type="button"
                 onClick={() => void resetDatabase()}
-                disabled={running || datasetBusy || loadingSchema}
+                disabled={
+                  running || datasetBusy || loadingSchema || snapshotBusy
+                }
                 className="text-xs text-slate-400 disabled:opacity-40"
               >
                 Reset database
@@ -428,13 +464,19 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
           <div className="min-h-64 flex-1">
             <QueryResults result={result} error={error} running={running} />
           </div>
-          <BenchmarkPanel />
+          <BenchmarkPanel
+            workspaceSql={sql}
+            workspaceBusy={
+              running || datasetBusy || loadingSchema || snapshotBusy
+            }
+            captureWorkspaceSnapshot={captureWorkspaceSnapshot}
+          />
         </section>
 
         <aside className="border-t border-slate-800 bg-slate-950 lg:border-l lg:border-t-0">
           <DatasetPanel
             engine={engine}
-            disabled={running || loadingSchema}
+            disabled={running || loadingSchema || snapshotBusy}
             onBusyChange={(busy) => {
               setDatasetBusy(busy)
               if (busy) setResult(null)

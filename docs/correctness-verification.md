@@ -83,6 +83,13 @@ The baseline and candidate databases are reset and prepared independently
 with the same dataset configuration. Setup SQL is applied separately to each
 database, and each variant query executes in a PostgreSQL read-only transaction.
 
+For a workspace-based benchmark, both databases instead restore independent
+copies of the same captured workspace snapshot. The single correctness case
+checks the baseline and candidate against that captured data after their
+respective setup SQL. Run additional experiments with changed workspace data
+to test other conditions. The report identifies the actual snapshot by its
+archive fingerprint and capture time.
+
 ## Read-only and nondeterministic safety
 
 Automatic correctness verification supports `SELECT`, `WITH ... SELECT`, and

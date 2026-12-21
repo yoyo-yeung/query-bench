@@ -58,6 +58,25 @@ export type DatabaseIndex = z.infer<typeof DatabaseIndexSchema>
 
 export const DatabaseIndexesSchema = z.array(DatabaseIndexSchema)
 
+export const WorkspaceSnapshotMetadataSchema = z.object({
+  fingerprint: z.string().regex(/^snapshot-[0-9a-f]{64}$/),
+  capturedAt: z.string().datetime(),
+  sizeBytes: z.number().int().positive(),
+})
+export type WorkspaceSnapshotMetadata = z.infer<
+  typeof WorkspaceSnapshotMetadataSchema
+>
+
+export const WorkspaceSnapshotSchema = z
+  .object({
+    metadata: WorkspaceSnapshotMetadataSchema,
+    blob: z.instanceof(Blob),
+  })
+  .refine((snapshot) => snapshot.metadata.sizeBytes === snapshot.blob.size, {
+    message: 'Workspace snapshot size does not match its metadata.',
+  })
+export type WorkspaceSnapshot = z.infer<typeof WorkspaceSnapshotSchema>
+
 export const WorkerRequestSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('init'),
@@ -71,6 +90,15 @@ export const WorkerRequestSchema = z.discriminatedUnion('type', [
     maxRows: z.number().int().positive(),
     readOnly: z.boolean().optional(),
     preserveJson: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('snapshot'),
+    requestId: z.string(),
+  }),
+  z.object({
+    type: z.literal('restore-snapshot'),
+    requestId: z.string(),
+    blob: z.instanceof(Blob),
   }),
   z.object({
     type: z.literal('reset'),
@@ -97,6 +125,15 @@ export const WorkerResponseSchema = z.discriminatedUnion('type', [
     type: z.literal('query-result'),
     requestId: z.string(),
     result: QueryResultSchema,
+  }),
+  z.object({
+    type: z.literal('snapshot-result'),
+    requestId: z.string(),
+    snapshot: WorkspaceSnapshotSchema,
+  }),
+  z.object({
+    type: z.literal('restore-snapshot-result'),
+    requestId: z.string(),
   }),
   z.object({
     type: z.literal('reset-result'),

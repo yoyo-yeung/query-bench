@@ -19,8 +19,11 @@ An experiment contains:
 - Methodology version
 - Optional alternating execution order
 
-The configuration is validated with Zod. The dataset fingerprint must match
-the supplied dataset configuration.
+The configuration is validated with Zod. For synthetic runs, the dataset
+fingerprint must match the supplied dataset configuration. Workspace runs
+record a SHA-256 fingerprint of the captured database snapshot archive, along
+with its size and capture time. When `workspaceSnapshot` is present, the
+stored synthetic dataset configuration is an inactive template setting.
 
 ## Experimental design
 
@@ -35,6 +38,19 @@ the supplied dataset configuration.
 
 The independent database workers prevent baseline setup SQL from changing
 candidate state. The dataset is restored before setup for each variant.
+
+When **Current workspace tables** is selected, a snapshot of the persistent
+workspace database is captured once at the start of each run. The baseline
+and candidate workers each restore that archive before running their setup
+SQL, warm-ups, measurements and plan collection. The original workspace is
+left available after capture. The snapshot includes persistent tables, data,
+constraints and indexes, while temporary tables and session-specific settings
+are outside the supported snapshot workflow. Archive capture and restoration
+are outside query duration measurements. The same snapshot is restored again
+for a single correctness case. Additional generated seed and edge-case tests
+apply only to template-based experiments. Snapshot bytes are held in browser
+memory for the run and reports retain the snapshot identity. Rerunning a saved
+workspace experiment captures the then-current workspace database.
 
 ## Timing definitions
 
@@ -173,6 +189,8 @@ because worker recovery discards its database. An unexpected worker failure
 between queries also requires an explicit reset or dataset regeneration before
 any further query can execute. Methodology version 4 identifies the revised
 precision checks, date normalization and nondeterministic-query safeguards.
+Workspace snapshot experiments use version 5, while template experiments retain
+version 4.
 Older saved reports remain available and can be re-run.
 
 ## Reproducibility

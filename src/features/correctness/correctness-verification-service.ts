@@ -130,7 +130,14 @@ export class CorrectnessVerificationService {
       options.signal?.removeEventListener('abort', abort)
     }
 
-    return createReport(testCases)
+    const report = createReport(testCases)
+    return options.workspaceSnapshot
+      ? {
+          ...report,
+          limitation:
+            'Correctness was checked against the captured workspace dataset. Different data and edge cases require additional snapshots.',
+        }
+      : report
   }
 
   private async verifyCase(
@@ -155,10 +162,28 @@ export class CorrectnessVerificationService {
           ? datasetService.prepareEmpty(testCase.datasetConfig, datasetOptions)
           : datasetService.generate(testCase.datasetConfig, datasetOptions)
 
-      await settleBoth([
-        prepare(this.baselineDatasetService, testCase.scenario),
-        prepare(this.candidateDatasetService, testCase.scenario),
-      ])
+      if (testCase.workspaceSnapshot) {
+        const snapshot = options.workspaceSnapshot
+        if (
+          !snapshot ||
+          snapshot.metadata.fingerprint !== testCase.datasetFingerprint ||
+          !this.baselineDatabase.restoreSnapshot ||
+          !this.candidateDatabase.restoreSnapshot
+        ) {
+          throw new CorrectnessVerificationError(
+            'The workspace snapshot required for correctness verification is unavailable.',
+          )
+        }
+        await settleBoth([
+          this.baselineDatabase.restoreSnapshot(snapshot.blob),
+          this.candidateDatabase.restoreSnapshot(snapshot.blob),
+        ])
+      } else {
+        await settleBoth([
+          prepare(this.baselineDatasetService, testCase.scenario),
+          prepare(this.candidateDatasetService, testCase.scenario),
+        ])
+      }
 
       throwIfAborted(options.signal)
       await settleBoth([

@@ -35,6 +35,8 @@ Screenshots are captured from the production build with Playwright.
 - Controlled baseline/candidate benchmarks with independent database states,
   warm-ups, alternating execution order, setup separation, raw measurements,
   and failure recording.
+- Benchmark custom SQL-workspace tables, imported data and generated data by
+  selecting the current workspace as the benchmark data source.
 - Duplicate-aware correctness verification across original, empty, small,
   duplicate-value, skewed, and multiple-seed datasets, with nullable-column
   cases for the inventory template.
@@ -56,6 +58,12 @@ also supports experiments such as:
 - Alternative aggregation queries.
 - Different synthetic dataset sizes and distributions.
 - Baseline/candidate setup SQL with isolated database states.
+
+### Benchmark your own workspace tables
+
+Create or import tables through the SQL workspace, then select **Current workspace tables** in **Benchmark data source**. Enter the baseline and candidate queries, or copy the current SQL editor query into both variants using **Use current workspace query**. Add variant-specific indexes or setup SQL as needed and select **Start benchmark**.
+
+Each run captures the workspace's persistent database state and restores two isolated copies. Correctness checks compare the queries on a fresh copy of this captured data. Workspace snapshots do not include live session state or temporary tables. Reports record the snapshot fingerprint and capture time; another run captures the current workspace again. Snapshot data stays in the browser for the duration of the run. The AI assistant is available for generated synthetic template experiments.
 
 ## Architecture
 

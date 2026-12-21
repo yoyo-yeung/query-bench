@@ -4,6 +4,7 @@ import type {
   DatabaseSchema,
   QueryResult,
   SqlParameter,
+  WorkspaceSnapshot,
 } from './protocol'
 
 export type PGliteFactory = () => Promise<PGlite>
@@ -163,6 +164,31 @@ export class PGliteEngine {
       indexName: index.indexname,
       definition: index.indexdef,
     }))
+  }
+
+  async snapshot(): Promise<WorkspaceSnapshot> {
+    const database = await this.ensureDatabase()
+    const blob = await database.dumpDataDir('gzip')
+    const hash = await globalThis.crypto.subtle.digest(
+      'SHA-256',
+      await blob.arrayBuffer(),
+    )
+    const fingerprint = Array.from(new Uint8Array(hash), (byte) =>
+      byte.toString(16).padStart(2, '0'),
+    ).join('')
+    return {
+      blob,
+      metadata: {
+        fingerprint: `snapshot-${fingerprint}`,
+        capturedAt: new Date().toISOString(),
+        sizeBytes: blob.size,
+      },
+    }
+  }
+
+  async restoreSnapshot(blob: Blob): Promise<void> {
+    await this.close()
+    this.database = await PGlite.create({ loadDataDir: blob })
   }
 
   async reset(): Promise<void> {

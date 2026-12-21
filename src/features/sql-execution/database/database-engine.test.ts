@@ -55,6 +55,11 @@ class FakeWorker implements WorkerLike {
     switch (request.type) {
       case 'init':
         return { type: 'ready', requestId: request.requestId }
+      case 'snapshot':
+      case 'restore-snapshot':
+        throw new Error(
+          'Snapshot requests are not configured for this fake worker.',
+        )
       case 'reset':
         return { type: 'reset-result', requestId: request.requestId }
       case 'introspect':

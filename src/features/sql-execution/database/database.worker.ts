@@ -80,6 +80,20 @@ workerScope.onmessage = (event) => {
             ),
           })
           break
+        case 'snapshot':
+          workerScope.postMessage({
+            type: 'snapshot-result',
+            requestId: request.requestId,
+            snapshot: await engine.snapshot(),
+          })
+          break
+        case 'restore-snapshot':
+          await engine.restoreSnapshot(request.blob)
+          workerScope.postMessage({
+            type: 'restore-snapshot-result',
+            requestId: request.requestId,
+          })
+          break
         case 'reset':
           await engine.reset()
           workerScope.postMessage({

@@ -5,6 +5,10 @@ import {
 } from '../dataset-generation/types'
 import { calculateDatasetFingerprint } from '../dataset-generation/generation'
 import {
+  WorkspaceSnapshotMetadataSchema,
+  type WorkspaceSnapshot,
+} from '../sql-execution/database/protocol'
+import {
   ExecutionPlanSchema,
   PlanCollectionConfigSchema,
   type PlanCollectionConfig,
@@ -17,6 +21,7 @@ import {
 
 export const PGLITE_ENGINE_VERSION = '0.6.3'
 export const BENCHMARK_METHODOLOGY_VERSION = 4
+export const WORKSPACE_BENCHMARK_METHODOLOGY_VERSION = 5
 
 export const BenchmarkExecutionLimitsSchema = z.object({
   queryTimeoutMs: z.number().int().min(100).max(120_000),
@@ -32,7 +37,10 @@ export const BenchmarkExperimentConfigSchema = z
     name: z.string().trim().min(1).max(120),
     description: z.string().trim().max(1_000),
     datasetConfig: DatasetConfigSchema,
-    datasetFingerprint: z.string().regex(/^dset-[0-9a-f]{8}$/),
+    datasetFingerprint: z
+      .string()
+      .regex(/^(dset-[0-9a-f]{8}|snapshot-[0-9a-f]{64})$/),
+    workspaceSnapshot: WorkspaceSnapshotMetadataSchema.optional(),
     baselineSql: z.string().trim().min(1),
     candidateSql: z.string().trim().min(1),
     baselineSetupSql: z.string(),
@@ -60,7 +68,8 @@ export const BenchmarkExperimentConfigSchema = z
   .superRefine((config, context) => {
     if (
       config.datasetFingerprint !==
-      calculateDatasetFingerprint(config.datasetConfig)
+      (config.workspaceSnapshot?.fingerprint ??
+        calculateDatasetFingerprint(config.datasetConfig))
     ) {
       context.addIssue({
         code: 'custom',
@@ -191,6 +200,7 @@ export type BenchmarkProgress = {
 
 export type BenchmarkRunOptions = {
   signal?: AbortSignal
+  workspaceSnapshot?: WorkspaceSnapshot
   onProgress?(progress: BenchmarkProgress): void
 }
 

@@ -232,6 +232,80 @@ test('runs a benchmark', async ({ page }) => {
   await expect.poll(databaseWorkerCount).toBe(1)
 })
 
+test('benchmarks custom workspace tables without altering them', async ({
+  page,
+}) => {
+  await openApp(page)
+  await setMonacoValue(
+    page,
+    'SQL editor',
+    'CREATE TABLE custom_items AS SELECT i AS id, i % 50 AS category FROM generate_series(1, 1000) AS g(i)',
+  )
+  await page.getByRole('button', { name: 'Run query' }).click()
+  await expect(page.getByText('Query complete', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Run query' })).toBeEnabled()
+  const query = 'SELECT id FROM custom_items WHERE category = 3 ORDER BY id'
+  await setMonacoValue(page, 'SQL editor', query)
+  await page
+    .getByRole('region', { name: 'SQL performance benchmark' })
+    .getByLabel('Records', { exact: true })
+    .fill('0')
+  await page.getByLabel('Benchmark data source').selectOption('workspace')
+  await expect(
+    page.getByText('Each run takes a fresh snapshot', { exact: false }),
+  ).toBeVisible()
+  await page
+    .getByRole('button', { name: 'Use current workspace query' })
+    .click()
+  await page
+    .getByLabel('Candidate setup SQL')
+    .fill('CREATE INDEX custom_items_category_idx ON custom_items(category)')
+  await runBenchmark(page, { correctness: true, measuredIterations: 2 })
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
+  const download = await downloadPromise
+  const run = BenchmarkRunSchema.parse(
+    JSON.parse(await readFile(await download.path(), 'utf8')),
+  )
+  expect(run.config.workspaceSnapshot?.fingerprint).toMatch(
+    /^snapshot-[0-9a-f]{64}$/,
+  )
+  expect(run.config.datasetFingerprint).toBe(
+    run.config.workspaceSnapshot?.fingerprint,
+  )
+  expect(run.config.methodologyVersion).toBe(5)
+  expect(run.correctness.status).toBe('passed')
+  expect(run.correctness.passedCount).toBe(1)
+  expect(run.correctness.testCases[0].comparison?.baselineRowCount).toBe(20)
+  expect(run.summary.baseline.validCount).toBe(2)
+  expect(run.summary.candidate.validCount).toBe(2)
+  expect(run.failures).toHaveLength(0)
+  expect(run.plans.baseline).not.toBeNull()
+  expect(run.plans.candidate).not.toBeNull()
+  expect(
+    run.rawMeasurements
+      .filter((measurement) => measurement.phase === 'measured')
+      .every((measurement) => measurement.rowCount === 20),
+  ).toBe(true)
+
+  await setMonacoValue(
+    page,
+    'SQL editor',
+    "SELECT count(*)::int AS remaining_rows, (SELECT count(*)::int FROM pg_indexes WHERE indexname = 'custom_items_category_idx') AS candidate_indexes FROM custom_items",
+  )
+  await page.getByRole('button', { name: 'Run query' }).click()
+  await expect(
+    page
+      .getByRole('region', { name: 'Query results' })
+      .getByRole('cell', { name: '0', exact: true }),
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole('region', { name: 'Query results' })
+      .getByRole('cell', { name: '1000', exact: true }),
+  ).toBeVisible()
+})
+
 test('compares baseline and candidate execution plans', async ({ page }) => {
   await openApp(page)
   await runBenchmark(page, { correctness: false, measuredIterations: 1 })

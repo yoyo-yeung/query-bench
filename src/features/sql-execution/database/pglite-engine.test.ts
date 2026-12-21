@@ -75,6 +75,50 @@ describe('PGliteEngine', () => {
     })
   })
 
+  it('restores independent copies of custom workspace tables and indexes', async () => {
+    const source = new PGliteEngine()
+    const baseline = new PGliteEngine()
+    const candidate = new PGliteEngine()
+    engines.push(source, baseline, candidate)
+    await source.execute(
+      'CREATE TABLE custom_items AS SELECT i AS id FROM generate_series(1, 100) AS g(i)',
+      undefined,
+      1,
+    )
+    await source.execute(
+      'CREATE INDEX custom_items_id_idx ON custom_items(id)',
+      undefined,
+      1,
+    )
+    const snapshot = await source.snapshot()
+    expect(snapshot.metadata.fingerprint).toMatch(/^snapshot-[0-9a-f]{64}$/)
+    expect(snapshot.metadata.sizeBytes).toBe(snapshot.blob.size)
+    await source.execute('INSERT INTO custom_items VALUES (101)', undefined, 1)
+    await baseline.restoreSnapshot(snapshot.blob)
+    await candidate.restoreSnapshot(snapshot.blob)
+    expect(await baseline.introspectIndexes()).toContainEqual(
+      expect.objectContaining({ indexName: 'custom_items_id_idx' }),
+    )
+    await candidate.execute(
+      'DELETE FROM custom_items WHERE id = 1',
+      undefined,
+      1,
+    )
+    const count = async (engine: PGliteEngine) =>
+      (
+        await engine.execute(
+          'SELECT count(*)::int AS count FROM custom_items',
+          undefined,
+          1,
+        )
+      ).rows[0].count
+    expect(await count(source)).toBe(101)
+    expect(await count(baseline)).toBe(100)
+    expect(await count(candidate)).toBe(99)
+    await candidate.restoreSnapshot(snapshot.blob)
+    expect(await count(candidate)).toBe(100)
+  }, 60_000)
+
   it('prevents mutations in read-only queries and preserves timestamp and JSON precision', async () => {
     const engine = new PGliteEngine()
     engines.push(engine)

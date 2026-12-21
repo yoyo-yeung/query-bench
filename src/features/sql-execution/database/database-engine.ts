@@ -6,6 +6,7 @@ import {
   type SqlParameter,
   type WorkerRequest,
   type WorkerResponse,
+  type WorkspaceSnapshot,
 } from './protocol'
 
 export type WorkerLike = {
@@ -44,6 +45,8 @@ export type DatabaseEngineApi = {
   initialize(): Promise<void>
   execute(sql: string, options?: ExecuteQueryOptions): Promise<QueryResult>
   reset(): Promise<void>
+  snapshot?(): Promise<WorkspaceSnapshot>
+  restoreSnapshot?(blob: Blob): Promise<void>
   introspect(): Promise<DatabaseSchema>
   introspectIndexes?(): Promise<DatabaseIndex[]>
   cancel(requestId?: string): Promise<void>
@@ -159,6 +162,37 @@ export class DatabaseEngine implements DatabaseEngineApi {
     return response.result
   }
 
+  async snapshot(): Promise<WorkspaceSnapshot> {
+    await this.initialize()
+    if (this.requiresReset)
+      throw new DatabaseResetError(
+        'Reset or regenerate the workspace database before taking a snapshot.',
+      )
+    const response = await this.sendRequest({ type: 'snapshot' }, 120_000)
+    if (response.type !== 'snapshot-result') {
+      throw new DatabaseEngineError(
+        'The database worker returned an unexpected snapshot response.',
+      )
+    }
+    return response.snapshot
+  }
+
+  async restoreSnapshot(blob: Blob): Promise<void> {
+    if (this.initializationPromise) await this.initializationPromise
+    this.requiresReset = true
+    const response = await this.sendRequest(
+      { type: 'restore-snapshot', blob },
+      120_000,
+    )
+    if (response.type !== 'restore-snapshot-result') {
+      throw new DatabaseEngineError(
+        'The database worker returned an unexpected restore response.',
+      )
+    }
+    this.initialized = true
+    this.requiresReset = false
+  }
+
   async reset(): Promise<void> {
     await this.initialize()
     const response = await this.sendRequest({ type: 'reset' })
@@ -246,6 +280,14 @@ export class DatabaseEngine implements DatabaseEngineApi {
       if (timeoutMs !== undefined) {
         pendingRequest.timeout = setTimeout(() => {
           this.pending.delete(requestId)
+          if (request.type === 'snapshot') {
+            reject(
+              new DatabaseEngineError(
+                'Workspace snapshot timed out. The workspace has not been reset.',
+              ),
+            )
+            return
+          }
           reject(new QueryTimeoutError(timeoutMs))
           this.rejectAll(
             new DatabaseResetError(
