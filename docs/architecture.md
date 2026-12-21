@@ -94,6 +94,32 @@ renders raw measurements, summary cards, and charts. Saved benchmark
 experiments contain the validated configuration, raw measurements, failures,
 summary statistics, environment metadata, and timestamps.
 
+## Execution plan model
+
+`ExecutionPlanService` uses the existing database engine API to execute
+`EXPLAIN (FORMAT JSON)` or, only when explicitly approved,
+`EXPLAIN (ANALYZE, FORMAT JSON)`. PGlite supports both forms in the embedded
+PostgreSQL version.
+
+The parser converts PostgreSQL JSON into a typed tree with parent/child IDs,
+operation, relation/index names, estimated cost/rows, actual rows/time/loops,
+filters, join/index conditions, and buffer statistics. The raw JSON is retained
+for inspection.
+
+Plan comparison and rule-based findings are UI-independent. Findings are
+contextual observations, not automated efficiency judgments. Plan changes,
+estimated-versus-actual differences, scans, sorts, nested loops, and high
+costs are reported from plan data.
+
+React Flow renders interactive plan trees in the browser. Plan trees support
+zoom, pan, expand/collapse, node details, operation highlighting, and raw JSON
+inspection. Baseline and candidate plans are shown side by side.
+
+EXPLAIN ANALYZE executes SQL. The plan service rejects analyzed collection
+unless approval is present and rejects destructive statements unless
+destructive approval is also present. Instrumentation plans are stored
+separate from regular benchmark measurements.
+
 ## Data and state
 
 - Zustand holds shared UI and experiment state.

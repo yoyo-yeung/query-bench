@@ -16,6 +16,8 @@ import {
   type BenchmarkVariantPreparation,
 } from './types'
 import { summarizeMeasurements } from './statistics'
+import { ExecutionPlanService } from '../execution-plans/plan-service'
+import type { ExecutionPlan } from '../execution-plans/types'
 
 export class BenchmarkCancelledError extends Error {
   constructor() {
@@ -28,6 +30,7 @@ type VariantRuntime = {
   variant: BenchmarkVariant
   database: DatabaseEngineApi
   datasetService: DatasetService
+  planService: ExecutionPlanService
 }
 
 type PreparationResult = {
@@ -52,11 +55,13 @@ export class BenchmarkService {
       variant: 'baseline',
       database: options.baselineDatabase,
       datasetService: options.baselineDatasetService,
+      planService: new ExecutionPlanService(options.baselineDatabase),
     }
     this.candidate = {
       variant: 'candidate',
       database: options.candidateDatabase,
       datasetService: options.candidateDatasetService,
+      planService: new ExecutionPlanService(options.candidateDatabase),
     }
   }
 
@@ -138,6 +143,7 @@ export class BenchmarkService {
       }
 
       rawMeasurements.push(...measuredMeasurements)
+      const plans = await this.capturePlans(config, options, failures)
       const summary = createSummary(
         rawMeasurements,
         baselinePreparation.preparation,
@@ -160,6 +166,7 @@ export class BenchmarkService {
         rawMeasurements,
         failures,
         summary,
+        plans,
         environment: getEnvironment(),
       }
     } catch (error) {
@@ -168,6 +175,57 @@ export class BenchmarkService {
     } finally {
       options.signal?.removeEventListener('abort', abort)
     }
+  }
+
+  private async capturePlans(
+    config: BenchmarkExperimentConfig,
+    options: BenchmarkRunOptions,
+    failures: BenchmarkFailure[],
+  ): Promise<{
+    baseline: ExecutionPlan | null
+    candidate: ExecutionPlan | null
+  }> {
+    const plans: {
+      baseline: ExecutionPlan | null
+      candidate: ExecutionPlan | null
+    } = {
+      baseline: null,
+      candidate: null,
+    }
+
+    for (const runtime of [this.baseline, this.candidate]) {
+      try {
+        throwIfAborted(options.signal)
+        options.onProgress?.({
+          phase: 'plan',
+          variant: runtime.variant,
+          completed: runtime.variant === 'baseline' ? 0 : 1,
+          total: 2,
+          percent: runtime.variant === 'baseline' ? 50 : 100,
+          message: `Collecting ${runtime.variant} execution plan`,
+        })
+        const sql =
+          runtime.variant === 'baseline'
+            ? config.baselineSql
+            : config.candidateSql
+        plans[runtime.variant] = await runtime.planService.collect(
+          sql,
+          config.planCollection,
+          config.executionLimits.queryTimeoutMs,
+        )
+      } catch (error) {
+        if (options.signal?.aborted) throw new BenchmarkCancelledError()
+        failures.push(
+          createFailure(
+            runtime.variant,
+            'plan',
+            undefined,
+            getErrorMessage(error),
+          ),
+        )
+      }
+    }
+    return plans
   }
 
   private async prepareVariant(

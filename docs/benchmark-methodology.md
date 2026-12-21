@@ -81,6 +81,24 @@ iteration. Mismatches are counted and displayed. Query result verification
 does not prove semantic equivalence for all possible SQL behavior; it compares
 the returned rows for the executed experiment.
 
+## Execution plan instrumentation
+
+The benchmark run can capture an estimated plan for each variant using
+`EXPLAIN (FORMAT JSON)`. If explicitly approved, it can instead capture
+`EXPLAIN (ANALYZE, FORMAT JSON)`.
+
+EXPLAIN ANALYZE executes the supplied SQL and therefore has its own
+instrumentation timing. It is not added to regular benchmark measurements.
+The plan's execution time and actual rows are displayed separately.
+
+Destructive statements are blocked for ANALYZE unless the experiment also
+explicitly permits destructive analysis. Plans are collected after regular
+measured iterations in the isolated variant database state.
+
+The plan mode and approval flags are saved with the experiment configuration.
+Estimated plans contain no actual row/time values. Analyzed plans contain
+actual values when PostgreSQL reports them.
+
 ## Statistics
 
 Summary statistics use engine-reported duration:

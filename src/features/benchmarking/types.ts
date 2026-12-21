@@ -4,6 +4,11 @@ import {
   type DatasetConfig,
 } from '../dataset-generation/types'
 import { calculateDatasetFingerprint } from '../dataset-generation/generation'
+import {
+  ExecutionPlanSchema,
+  PlanCollectionConfigSchema,
+  type PlanCollectionConfig,
+} from '../execution-plans/types'
 
 export const PGLITE_ENGINE_VERSION = '0.6.3'
 export const BENCHMARK_METHODOLOGY_VERSION = 1
@@ -33,6 +38,11 @@ export const BenchmarkExperimentConfigSchema = z
     executionLimits: BenchmarkExecutionLimitsSchema,
     methodologyVersion: z.number().int().positive(),
     alternateExecutionOrder: z.boolean(),
+    planCollection: PlanCollectionConfigSchema.default({
+      mode: 'estimated',
+      analyzeApproved: false,
+      allowDestructiveAnalyze: false,
+    }),
   })
   .superRefine((config, context) => {
     if (
@@ -46,11 +56,24 @@ export const BenchmarkExperimentConfigSchema = z
         path: ['datasetFingerprint'],
       })
     }
+    if (
+      config.planCollection.mode === 'analyzed' &&
+      !config.planCollection.analyzeApproved
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          'EXPLAIN ANALYZE requires explicit approval in planCollection.',
+        path: ['planCollection', 'analyzeApproved'],
+      })
+    }
   })
 
 export type BenchmarkExperimentConfig = z.infer<
   typeof BenchmarkExperimentConfigSchema
 >
+
+export type BenchmarkPlanCollectionConfig = PlanCollectionConfig
 
 export const BenchmarkVariantSchema = z.enum(['baseline', 'candidate'])
 
@@ -58,7 +81,7 @@ export type BenchmarkVariant = z.infer<typeof BenchmarkVariantSchema>
 
 export const BenchmarkFailureSchema = z.object({
   variant: BenchmarkVariantSchema,
-  phase: z.enum(['dataset', 'setup', 'warmup', 'measured']),
+  phase: z.enum(['dataset', 'setup', 'warmup', 'measured', 'plan']),
   iteration: z.number().int().positive().optional(),
   message: z.string(),
   code: z.string().optional(),
@@ -128,6 +151,10 @@ export const BenchmarkRunSchema = z.object({
   rawMeasurements: z.array(BenchmarkRawMeasurementSchema),
   failures: z.array(BenchmarkFailureSchema),
   summary: BenchmarkSummarySchema,
+  plans: z.object({
+    baseline: ExecutionPlanSchema.nullable(),
+    candidate: ExecutionPlanSchema.nullable(),
+  }),
   environment: z.object({
     browser: z.string(),
     userAgent: z.string(),
@@ -138,7 +165,7 @@ export const BenchmarkRunSchema = z.object({
 export type BenchmarkRun = z.infer<typeof BenchmarkRunSchema>
 
 export type BenchmarkProgress = {
-  phase: 'dataset' | 'setup' | 'warmup' | 'measured' | 'complete'
+  phase: 'dataset' | 'setup' | 'warmup' | 'measured' | 'plan' | 'complete'
   variant?: BenchmarkVariant
   completed: number
   total: number

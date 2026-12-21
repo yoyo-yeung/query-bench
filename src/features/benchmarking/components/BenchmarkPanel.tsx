@@ -10,6 +10,7 @@ import {
 import { DatabaseEngine } from '../../sql-execution/database/database-engine'
 import { SqlEditor } from '../../sql-execution/components/SqlEditor'
 import { DatasetService } from '../../dataset-generation/dataset-service'
+import { ExecutionPlanComparison } from '../../execution-plans/components/ExecutionPlanVisualization'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
 import type { DatasetConfig } from '../../dataset-generation/types'
 import { BenchmarkCancelledError, BenchmarkService } from '../benchmark-service'
@@ -62,6 +63,11 @@ const DEFAULT_CONFIG: BenchmarkExperimentConfig = {
   },
   methodologyVersion: BENCHMARK_METHODOLOGY_VERSION,
   alternateExecutionOrder: true,
+  planCollection: {
+    mode: 'estimated',
+    analyzeApproved: false,
+    allowDestructiveAnalyze: false,
+  },
 }
 
 DEFAULT_CONFIG.datasetFingerprint = calculateDatasetFingerprint(
@@ -408,6 +414,67 @@ export function BenchmarkPanel() {
         </label>
       </div>
 
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <label className="text-xs text-slate-400">
+          Plan collection
+          <select
+            value={config.planCollection.mode}
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                planCollection: {
+                  ...current.planCollection,
+                  mode: event.target.value as 'estimated' | 'analyzed',
+                },
+              }))
+            }
+            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200"
+          >
+            <option value="estimated">Estimated EXPLAIN</option>
+            <option value="analyzed">EXPLAIN ANALYZE</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 pt-5 text-xs text-slate-400">
+          <input
+            type="checkbox"
+            checked={config.planCollection.analyzeApproved}
+            disabled={config.planCollection.mode !== 'analyzed'}
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                planCollection: {
+                  ...current.planCollection,
+                  analyzeApproved: event.target.checked,
+                },
+              }))
+            }
+            className="accent-cyan-400 disabled:opacity-40"
+          />
+          Approve ANALYZE execution
+        </label>
+        <label className="flex items-center gap-2 pt-5 text-xs text-slate-400">
+          <input
+            type="checkbox"
+            checked={config.planCollection.allowDestructiveAnalyze}
+            disabled={
+              config.planCollection.mode !== 'analyzed' ||
+              !config.planCollection.analyzeApproved
+            }
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                planCollection: {
+                  ...current.planCollection,
+                  allowDestructiveAnalyze: event.target.checked,
+                },
+              }))
+            }
+            className="accent-cyan-400 disabled:opacity-40"
+          />
+          Allow destructive ANALYZE
+        </label>
+      </div>
+
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <div>
           <p className="mb-2 text-xs font-medium text-slate-300">
@@ -552,6 +619,10 @@ export function BenchmarkPanel() {
             </div>
             <RawMeasurementsView run={run} />
           </div>
+          <ExecutionPlanComparison
+            baseline={run.plans.baseline}
+            candidate={run.plans.candidate}
+          />
         </div>
       ) : null}
 

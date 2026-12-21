@@ -20,6 +20,7 @@ benchmarking. Execution-plan visualization remains planned.
 - IndexedDB persistence for saved SQL experiments
 - Deterministic synthetic datasets with seeded generation
 - Controlled baseline/candidate SQL benchmarking
+- PostgreSQL execution plan parsing, comparison, and visualization
 - Deterministic, reproducible behavior
 - Real benchmark measurements only
 
@@ -104,6 +105,21 @@ using independent PGlite database workers. It:
 See [Benchmark methodology](docs/benchmark-methodology.md) for experimental
 design, known limitations, and interpretation guidance.
 
+## Execution plan analysis
+
+The benchmark workspace captures PostgreSQL `EXPLAIN (FORMAT JSON)` plans and,
+when explicitly approved, `EXPLAIN (ANALYZE, FORMAT JSON)` plans. PGlite
+support is verified against the embedded PostgreSQL version.
+
+Plans are rendered as interactive browser-only trees with zoom, pan,
+expand/collapse, node details, estimated-versus-actual statistics, raw JSON,
+and side-by-side comparison. Rule-based findings identify sequential scans,
+index access, estimate differences, sorts, nested loops, high costs, and plan
+changes without claiming that any operation is inherently inefficient.
+
+`EXPLAIN ANALYZE` executes SQL. Destructive statements are blocked unless
+explicit destructive-analysis approval is selected.
+
 ## Commands
 
 ```sh
@@ -135,5 +151,6 @@ GitHub Pages can serve the production build under its repository subpath.
 - [Architecture](docs/architecture.md)
 - [Dataset templates](docs/datasets.md)
 - [Benchmark methodology](docs/benchmark-methodology.md)
+- [Execution plan analysis](docs/execution-plan-analysis.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)

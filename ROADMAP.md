@@ -41,11 +41,17 @@
 - IndexedDB experiment persistence
 - JSON and CSV export
 
-## Phase 5: Analysis and visualization
+## Phase 5: Analysis and visualization — complete
 
-- Execution plan capture and inspection
+- PostgreSQL EXPLAIN and approved EXPLAIN ANALYZE capture
+- Typed nested plan model and raw JSON inspection
+- Interactive React Flow plan trees
+- Side-by-side plan comparison
+- Rule-based plan findings
+- Estimated-versus-actual row and timing display
+- Benchmark plan association and result comparison
 - Statistical summaries and comparison charts
-- Recharts-based visualizations
+- Recharts and React Flow browser visualizations
 - Clear uncertainty and measurement limitations
 - Production PostgreSQL workload comparison guidance
 

@@ -109,7 +109,7 @@ describe('BenchmarkService', () => {
 
     const run = await service.run(config())
 
-    expect(run.failures).toHaveLength(3)
+    expect(run.failures).toHaveLength(5)
     expect(
       run.rawMeasurements.filter((m) => m.status === 'failure'),
     ).toHaveLength(3)
