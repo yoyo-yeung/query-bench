@@ -66,14 +66,20 @@ describe('CorrectnessVerificationService with PGlite', () => {
     await Promise.all(engines.splice(0).map((engine) => engine.close()))
   })
 
-  it('compares equivalent queries across original and empty datasets', async () => {
+  it('compares equivalent queries across all eight default scenarios', async () => {
     const baselineEngine = new PGliteEngine()
     const candidateEngine = new PGliteEngine()
     engines.push(baselineEngine, candidateEngine)
     const createDatabase = (engine: PGliteEngine): DatabaseEngineApi => ({
       initialize: () => engine.initialize(),
       execute: (sql, options) =>
-        engine.execute(sql, options?.params, options?.maxRows ?? 5_000),
+        engine.execute(
+          sql,
+          options?.params,
+          options?.maxRows ?? 5_000,
+          options?.readOnly,
+          options?.preserveJson,
+        ),
       reset: () => engine.reset(),
       introspect: () => engine.introspect(),
       cancel: async () => {},
@@ -112,11 +118,7 @@ describe('CorrectnessVerificationService with PGlite', () => {
     const defaults = createDefaultCorrectnessConfig(datasetConfig)
     const config = CorrectnessConfigSchema.parse({
       ...defaults,
-      testCases: [
-        defaults.testCases[0],
-        defaults.testCases[1],
-        defaults.testCases[6],
-      ],
+      testCases: defaults.testCases,
     })
 
     const report = await service.verify(
@@ -128,9 +130,9 @@ describe('CorrectnessVerificationService with PGlite', () => {
     )
 
     expect(report.status).toBe('passed')
-    expect(report.passedCount).toBe(3)
+    expect(report.passedCount).toBe(8)
     expect(report.testCases[0].comparison?.status).toBe('equivalent')
     expect(report.testCases[1].comparison?.status).toBe('equivalent')
     expect(report.testCases[2].comparison?.status).toBe('equivalent')
-  })
+  }, 90_000)
 })

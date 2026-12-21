@@ -1,4 +1,7 @@
-import type { DatabaseEngineApi } from '../sql-execution/database/database-engine'
+import {
+  QueryTimeoutError,
+  type DatabaseEngineApi,
+} from '../sql-execution/database/database-engine'
 import type { QueryResult } from '../sql-execution/database/protocol'
 import {
   DatasetService,
@@ -6,6 +9,8 @@ import {
 } from '../dataset-generation/dataset-service'
 import {
   BenchmarkExperimentConfigSchema,
+  BENCHMARK_METHODOLOGY_VERSION,
+  PGLITE_ENGINE_VERSION,
   type BenchmarkExperimentConfig,
   type BenchmarkFailure,
   type BenchmarkRawMeasurement,
@@ -78,7 +83,11 @@ export class BenchmarkService {
     input: BenchmarkExperimentConfig,
     options: BenchmarkRunOptions = {},
   ): Promise<BenchmarkRun> {
-    const config = BenchmarkExperimentConfigSchema.parse(input)
+    const config = BenchmarkExperimentConfigSchema.parse({
+      ...input,
+      methodologyVersion: BENCHMARK_METHODOLOGY_VERSION,
+      databaseEngineVersion: `PGlite ${PGLITE_ENGINE_VERSION}`,
+    })
     const startedAt = new Date().toISOString()
     const rawMeasurements: BenchmarkRawMeasurement[] = []
     const failures: BenchmarkFailure[] = []
@@ -91,9 +100,7 @@ export class BenchmarkService {
     options.signal?.addEventListener('abort', abort, { once: true })
 
     try {
-      const preparationOrder = config.alternateExecutionOrder
-        ? [this.baseline, this.candidate]
-        : [this.baseline, this.candidate]
+      const preparationOrder = [this.baseline, this.candidate]
       const preparations = new Map<BenchmarkVariant, PreparationResult>()
 
       for (const runtime of preparationOrder) {
@@ -124,6 +131,11 @@ export class BenchmarkService {
 
         for (const runtime of order) {
           throwIfAborted(options.signal)
+          if (
+            preparations.get(runtime.variant)?.preparation.setupStatus ===
+            'failure'
+          )
+            continue
           const measurement = await this.runMeasuredQuery(
             runtime,
             config,
@@ -154,12 +166,14 @@ export class BenchmarkService {
       rawMeasurements.push(...measuredMeasurements)
       const plans = await this.capturePlans(config, options, failures)
       const correctness = await this.captureCorrectness(config, options)
+      throwIfAborted(options.signal)
       const summary = createSummary(
         rawMeasurements,
         baselinePreparation.preparation,
         candidatePreparation.preparation,
         failures,
         correctness,
+        config,
       )
       options.onProgress?.({
         phase: 'complete',
@@ -255,6 +269,14 @@ export class BenchmarkService {
     for (const runtime of [this.baseline, this.candidate]) {
       try {
         throwIfAborted(options.signal)
+        if (
+          failures.some(
+            (failure) =>
+              failure.variant === runtime.variant &&
+              ['dataset', 'setup'].includes(failure.phase),
+          )
+        )
+          continue
         options.onProgress?.({
           phase: 'plan',
           variant: runtime.variant,
@@ -406,6 +428,7 @@ export class BenchmarkService {
         iteration,
         'warmup',
         config.executionLimits,
+        config.correctnessConfig.comparison.mode,
       )
       warmupMeasurements.push(measurement)
       if (measurement.status === 'failure') {
@@ -446,6 +469,7 @@ export class BenchmarkService {
       iteration,
       'measured',
       config.executionLimits,
+      config.correctnessConfig.comparison.mode,
     )
   }
 
@@ -455,6 +479,7 @@ export class BenchmarkService {
     iteration: number,
     phase: 'warmup' | 'measured',
     limits: BenchmarkExperimentConfig['executionLimits'],
+    mode: BenchmarkExperimentConfig['correctnessConfig']['comparison']['mode'],
   ): Promise<BenchmarkRawMeasurement> {
     const startedAt = new Date().toISOString()
     const clientStart = performance.now()
@@ -462,6 +487,8 @@ export class BenchmarkService {
       const result = await runtime.database.execute(sql, {
         timeoutMs: limits.queryTimeoutMs,
         maxRows: limits.maxRows,
+        readOnly: true,
+        preserveJson: true,
       })
       return {
         variant: runtime.variant,
@@ -472,9 +499,12 @@ export class BenchmarkService {
         engineDurationMs: result.durationMs,
         clientElapsedMs: performance.now() - clientStart,
         rowCount: result.rows.length,
-        resultFingerprint: fingerprintRows(result),
+        resultFingerprint: result.truncated
+          ? undefined
+          : fingerprintRows(result, mode),
       }
     } catch (error) {
+      if (error instanceof QueryTimeoutError) throw error
       return {
         variant: runtime.variant,
         iteration,
@@ -494,6 +524,7 @@ function createSummary(
   candidatePreparation: BenchmarkVariantPreparation,
   failures: BenchmarkFailure[],
   correctness: CorrectnessReport,
+  config: BenchmarkExperimentConfig,
 ): BenchmarkSummary {
   const statistics = summarizeMeasurements(measurements)
   const baselineFailures = failures.filter(
@@ -526,6 +557,8 @@ function createSummary(
     if (
       baseline &&
       candidate &&
+      baseline.resultFingerprint !== undefined &&
+      candidate.resultFingerprint !== undefined &&
       baseline.resultFingerprint !== candidate.resultFingerprint
     ) {
       resultMismatchCount += 1
@@ -549,10 +582,21 @@ function createSummary(
     candidateVerifiedImprovement:
       failures.length === 0 &&
       correctness.status === 'passed' &&
+      correctness.testCases.some(
+        (testCase) =>
+          testCase.testCase.scenario === 'original' &&
+          testCase.testCase.datasetFingerprint === config.datasetFingerprint &&
+          testCase.status === 'passed',
+      ) &&
+      (resultMismatchCount === 0 ||
+        config.correctnessConfig.comparison.floatingTolerance > 0) &&
+      statistics.baseline.validCount >= 2 &&
+      statistics.candidate.validCount >= 2 &&
       statistics.baseline.validCount === statistics.baseline.sampleCount &&
       statistics.candidate.validCount === statistics.candidate.sampleCount &&
       statistics.baseline.meanMs !== null &&
       statistics.candidate.meanMs !== null &&
+      statistics.candidate.meanMs > 0 &&
       statistics.candidate.meanMs < statistics.baseline.meanMs,
   }
 }
@@ -572,10 +616,19 @@ function createFailure(
   }
 }
 
-function fingerprintRows(result: QueryResult): string {
-  const serialized = JSON.stringify(result.rows, (_, value) =>
-    typeof value === 'bigint' ? value.toString() : value,
+function fingerprintRows(
+  result: QueryResult,
+  mode: BenchmarkExperimentConfig['correctnessConfig']['comparison']['mode'],
+): string {
+  const rows = result.rows.map((row) =>
+    JSON.stringify(
+      result.columns.map((column) => row[column.name]),
+      (_, value: unknown) =>
+        typeof value === 'bigint' ? value.toString() : value,
+    ),
   )
+  if (mode === 'multiset') rows.sort()
+  const serialized = JSON.stringify([result.columns, rows])
   let hash = 2166136261
   for (let index = 0; index < serialized.length; index += 1) {
     hash ^= serialized.charCodeAt(index)

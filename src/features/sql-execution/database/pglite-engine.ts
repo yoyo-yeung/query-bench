@@ -24,11 +24,35 @@ export class PGliteEngine {
     sql: string,
     params: SqlParameter[] | undefined,
     maxRows: number,
+    readOnly = false,
+    preserveJson = false,
   ): Promise<QueryResult> {
     const database = await this.ensureDatabase()
-    const start = performance.now()
-    const response = await database.query<Record<string, unknown>>(sql, params)
-    const durationMs = performance.now() - start
+    const queryOptions = {
+      parsers: {
+        1082: (value: string) => value,
+        1114: (value: string) => value,
+        1184: (value: string) => value,
+        ...(preserveJson
+          ? { 114: (value: string) => value, 3802: (value: string) => value }
+          : {}),
+      },
+    }
+    const execute = async (connection: Pick<PGlite, 'query'>) => {
+      const start = performance.now()
+      const response = await connection.query<Record<string, unknown>>(
+        sql,
+        params,
+        queryOptions,
+      )
+      return { response, durationMs: performance.now() - start }
+    }
+    const { response, durationMs } = readOnly
+      ? await database.transaction(async (transaction) => {
+          await transaction.exec('SET TRANSACTION READ ONLY')
+          return execute(transaction)
+        })
+      : await execute(database)
     const truncated = response.rows.length > maxRows
 
     return {

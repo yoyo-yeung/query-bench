@@ -170,6 +170,26 @@ describe('DatabaseEngine', () => {
     engine.dispose()
   })
 
+  it('rejects every queued request when a timeout resets the worker', async () => {
+    const { factory } = createWorkerFactory(true)
+    const engine = new DatabaseEngine(factory)
+    await engine.initialize()
+    const first = engine.execute('HANG', { timeoutMs: 10 })
+    const second = engine.execute('QUEUED', { timeoutMs: 1000 })
+    const results = await Promise.allSettled([first, second])
+    expect(results[0]).toMatchObject({
+      status: 'rejected',
+      reason: expect.any(QueryTimeoutError),
+    })
+    expect(results[1]).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        message: expect.stringContaining('reset'),
+      }),
+    })
+    engine.dispose()
+  })
+
   it('times out a query and recovers by replacing the worker', async () => {
     const { factory, workers } = createWorkerFactory(true)
     const engine = new DatabaseEngine(factory)

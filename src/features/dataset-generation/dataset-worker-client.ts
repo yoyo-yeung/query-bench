@@ -20,6 +20,7 @@ export type DatasetWorkerFactory = () => DatasetWorkerLike
 type PendingRequest = {
   resolve(response: DatasetWorkerResponse): void
   reject(error: Error): void
+  timeout: ReturnType<typeof setTimeout>
 }
 
 export class DatasetGenerationError extends Error {
@@ -49,30 +50,48 @@ export class DatasetWorkerClient {
     const requestId = `${Date.now()}-${(this.requestCounter += 1)}`
     const worker = this.ensureWorker()
     const response = new Promise<DatasetWorkerResponse>((resolve, reject) => {
-      this.pending.set(requestId, { resolve, reject })
+      const timeout = setTimeout(() => {
+        this.rejectAll(
+          new DatasetGenerationError(
+            'Dataset worker timed out. Try a smaller batch.',
+          ),
+        )
+      }, 30_000)
+      this.pending.set(requestId, { resolve, reject, timeout })
     })
 
-    worker.postMessage({
-      type: 'generate-batch',
-      requestId,
-      ...request,
-    })
+    try {
+      worker.postMessage({
+        type: 'generate-batch',
+        requestId,
+        ...request,
+      })
+    } catch {
+      this.rejectAll(
+        new DatasetGenerationError(
+          'The dataset worker could not receive the batch request.',
+        ),
+      )
+    }
 
     const parsed = await response
     if (parsed.type === 'error') {
       throw new DatasetGenerationError(parsed.message)
     }
+    if (
+      parsed.batch.tableName !== request.tableName ||
+      parsed.batch.offset !== request.offset ||
+      parsed.batch.rows.length !== request.count
+    ) {
+      throw new DatasetGenerationError(
+        'The dataset worker returned an incomplete or unexpected batch.',
+      )
+    }
     return parsed.batch
   }
 
   cancel(): void {
-    this.terminate()
-    for (const pending of this.pending.values()) {
-      pending.reject(
-        new DatasetGenerationError('Dataset generation cancelled.'),
-      )
-    }
-    this.pending.clear()
+    this.rejectAll(new DatasetGenerationError('Dataset generation cancelled.'))
   }
 
   dispose(): void {
@@ -84,6 +103,7 @@ export class DatasetWorkerClient {
 
     const worker = this.workerFactory()
     worker.addEventListener('message', (event) => {
+      if (this.worker !== worker) return
       const parsed = DatasetWorkerResponseSchema.safeParse(event.data)
       if (!parsed.success) {
         this.rejectAll(
@@ -95,10 +115,12 @@ export class DatasetWorkerClient {
       }
       const pending = this.pending.get(parsed.data.requestId)
       if (!pending) return
+      clearTimeout(pending.timeout)
       this.pending.delete(parsed.data.requestId)
       pending.resolve(parsed.data)
     })
     worker.addEventListener('error', (event) => {
+      if (this.worker !== worker) return
       this.rejectAll(
         new DatasetGenerationError(
           event.message || 'The dataset worker failed.',
@@ -110,7 +132,11 @@ export class DatasetWorkerClient {
   }
 
   private rejectAll(error: Error): void {
-    for (const pending of this.pending.values()) pending.reject(error)
+    this.terminate()
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timeout)
+      pending.reject(error)
+    }
     this.pending.clear()
   }
 

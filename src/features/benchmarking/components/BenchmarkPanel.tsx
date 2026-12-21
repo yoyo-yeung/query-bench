@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   Bar,
   BarChart,
@@ -10,11 +10,12 @@ import {
 import { DatabaseEngine } from '../../sql-execution/database/database-engine'
 import { SqlEditor } from '../../sql-execution/components/SqlEditor'
 import { DatasetService } from '../../dataset-generation/dataset-service'
-import { ExecutionPlanComparison } from '../../execution-plans/components/ExecutionPlanVisualization'
+
 import { AiAssistantPanel } from '../../ai-assistant/components/AiAssistantPanel'
 import { useTheme } from '../../../app/theme-context'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
 import type { DatasetConfig } from '../../dataset-generation/types'
+import { DATASET_TEMPLATES } from '../../dataset-generation/templates'
 import {
   createDefaultCorrectnessConfig,
   type CorrectnessReport,
@@ -92,6 +93,17 @@ DEFAULT_CONFIG.datasetFingerprint = calculateDatasetFingerprint(
   DEFAULT_CONFIG.datasetConfig,
 )
 
+const JOIN_SHOWCASE: BenchmarkExperimentConfig = {
+  ...DEFAULT_CONFIG,
+  name: 'Join aggregation comparison',
+  description: 'Compare grouping joined rows with pre-aggregating order items.',
+  baselineSql:
+    'SELECT p.id, count(*)::int AS items FROM products p JOIN order_items oi ON oi.product_id = p.id GROUP BY p.id ORDER BY p.id',
+  candidateSql:
+    'SELECT p.id, counts.items FROM products p JOIN (SELECT product_id, count(*)::int AS items FROM order_items GROUP BY product_id) counts ON counts.product_id = p.id ORDER BY p.id',
+  candidateSetupSql: '',
+}
+
 function getErrorMessage(error: unknown): string {
   return error instanceof Error
     ? error.message
@@ -120,6 +132,12 @@ function safeJson(value: unknown): string {
     return String(value)
   }
 }
+
+const ExecutionPlanComparison = lazy(async () => ({
+  default: (
+    await import('../../execution-plans/components/ExecutionPlanVisualization')
+  ).ExecutionPlanComparison,
+}))
 
 export function BenchmarkPanel() {
   const { theme } = useTheme()
@@ -178,13 +196,14 @@ export function BenchmarkPanel() {
     })
   }
 
-  const startBenchmark = async () => {
-    const parsed = BenchmarkExperimentConfigSchema.safeParse(config)
+  const startBenchmark = async (nextConfig = config) => {
+    const parsed = BenchmarkExperimentConfigSchema.safeParse(nextConfig)
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Invalid benchmark config.')
       return
     }
 
+    setConfig(parsed.data)
     const abortController = new AbortController()
     setController(abortController)
     setRun(null)
@@ -257,11 +276,11 @@ export function BenchmarkPanel() {
     ? [
         {
           name: 'Baseline',
-          meanMs: run.summary.baseline.meanMs ?? 0,
+          meanMs: run.summary.baseline.meanMs,
         },
         {
           name: 'Candidate',
-          meanMs: run.summary.candidate.meanMs ?? 0,
+          meanMs: run.summary.candidate.meanMs,
         },
       ]
     : []
@@ -293,6 +312,20 @@ export function BenchmarkPanel() {
         </span>
       </div>
 
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <span className="text-xs text-slate-400">Run a showcase</span>
+        {[DEFAULT_CONFIG, JOIN_SHOWCASE].map((showcase) => (
+          <button
+            key={showcase.name}
+            type="button"
+            disabled={controller !== null}
+            onClick={() => void startBenchmark(showcase)}
+            className="rounded-md border border-cyan-400/40 px-3 py-2 text-xs text-cyan-300 disabled:opacity-40"
+          >
+            {showcase.name}
+          </button>
+        ))}
+      </div>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <label className="text-xs text-slate-400">
           Experiment name
@@ -714,7 +747,7 @@ export function BenchmarkPanel() {
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="rounded-lg border border-slate-800 p-3">
               <p className="mb-3 text-xs font-medium text-slate-300">
-                Mean engine-reported timing
+                Mean worker-observed query duration
               </p>
               <div className="h-48">
                 <ResponsiveContainer width="100%" height="100%">
@@ -735,19 +768,31 @@ export function BenchmarkPanel() {
             <RawMeasurementsView run={run} />
           </div>
           <CorrectnessReportView report={run.correctness} />
-          <ExecutionPlanComparison
-            baseline={run.plans.baseline}
-            candidate={run.plans.candidate}
-          />
+          <Suspense fallback={<p>Loading execution plans…</p>}>
+            <ExecutionPlanComparison
+              baseline={run.plans.baseline}
+              candidate={run.plans.candidate}
+            />
+          </Suspense>
         </div>
       ) : null}
 
       <AiAssistantPanel
-        database={baselineDatabase}
+        schema={DATASET_TEMPLATES[config.datasetConfig.template].tables.map(
+          (table) => ({
+            schemaName: 'public',
+            tableName: table.name,
+            tableType: 'BASE TABLE',
+            columns: table.columns.map((column, index) => ({
+              name: column.name,
+              dataType: column.type,
+              isNullable: column.nullable,
+              defaultValue: null,
+              ordinalPosition: index + 1,
+            })),
+          }),
+        )}
         baselineSql={config.baselineSql}
-        executionPlan={run?.plans.baseline ?? null}
-        benchmarkSummary={run?.summary ?? null}
-        correctness={run?.correctness ?? null}
         onApplyProposal={(proposal) => {
           setConfig((current) => ({
             ...current,
@@ -819,12 +864,18 @@ function BenchmarkSummaryView({ run }: { run: BenchmarkRun }) {
           }
         />
         <Metric
-          label="Result mismatches"
+          label="Complete row fingerprint mismatches"
           value={String(summary.resultMismatchCount)}
         />
         <Metric
           label="Verified improvement"
-          value={summary.candidateVerifiedImprovement ? 'Yes' : 'No'}
+          value={
+            run.config.methodologyVersion < BENCHMARK_METHODOLOGY_VERSION
+              ? 'Re-run required'
+              : summary.candidateVerifiedImprovement
+                ? 'Yes'
+                : 'No'
+          }
         />
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -1026,7 +1077,7 @@ function RawMeasurementsView({ run }: { run: BenchmarkRun }) {
               'Variant',
               'Iteration',
               'Phase',
-              'Engine',
+              'Worker query',
               'Elapsed',
               'Status',
             ].map((header) => (

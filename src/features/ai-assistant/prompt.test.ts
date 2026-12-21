@@ -21,7 +21,7 @@ describe('buildOptimizationPrompt', () => {
     expect(prompt.user).not.toContain('<approved_raw_rows>[')
   })
 
-  it('does not include raw rows by default', () => {
+  it('excludes raw rows even if old context requests inclusion', () => {
     const prompt = buildOptimizationPrompt({
       baselineSql: 'SELECT 1',
       schema: [],
@@ -29,7 +29,7 @@ describe('buildOptimizationPrompt', () => {
       executionPlan: null,
       benchmarkSummary: null,
       correctness: null,
-      includeRawRows: false,
+      includeRawRows: true,
       rawRows: [{ secret: 'value' }],
     })
 

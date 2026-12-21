@@ -151,12 +151,12 @@ export class CorrectnessVerificationService {
           ? datasetService.prepareEmpty(testCase.datasetConfig)
           : datasetService.generate(testCase.datasetConfig, datasetOptions)
 
-      await Promise.all([
+      await settleBoth([
         prepare(this.baselineDatasetService, testCase.scenario),
         prepare(this.candidateDatasetService, testCase.scenario),
       ])
 
-      await Promise.all([
+      await settleBoth([
         executeSetup(
           this.baselineDatabase,
           baselineSetupSql,
@@ -169,7 +169,7 @@ export class CorrectnessVerificationService {
         ),
       ])
 
-      const [baselineResult, candidateResult] = await Promise.all([
+      const [baselineResult, candidateResult] = await settleBoth([
         executeQuery(this.baselineDatabase, baselineSql, options.timeoutMs),
         executeQuery(this.candidateDatabase, candidateSql, options.timeoutMs),
       ])
@@ -212,6 +212,15 @@ export class CorrectnessVerificationService {
   }
 }
 
+async function settleBoth<T>(
+  promises: [Promise<T>, Promise<T>],
+): Promise<[T, T]> {
+  const [left, right] = await Promise.allSettled(promises)
+  if (left.status === 'rejected') throw left.reason
+  if (right.status === 'rejected') throw right.reason
+  return [left.value, right.value]
+}
+
 function executeSetup(
   database: DatabaseEngineApi,
   sql: string,
@@ -232,6 +241,8 @@ function executeQuery(
   return database.execute(sql, {
     timeoutMs: timeoutMs ?? 30_000,
     maxRows: 100_000,
+    readOnly: true,
+    preserveJson: true,
   })
 }
 

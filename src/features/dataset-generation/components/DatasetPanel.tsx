@@ -5,6 +5,7 @@ import {
   deleteDatasetConfig,
   listDatasetConfigs,
   saveDatasetConfig,
+  createDatasetConfigName,
   type SavedDatasetConfig,
 } from '../dataset-storage'
 import {
@@ -18,6 +19,8 @@ import { DATASET_TEMPLATES } from '../templates'
 type DatasetPanelProps = {
   engine: DatabaseEngineApi
   onGenerated(): void
+  disabled?: boolean
+  onBusyChange?(busy: boolean): void
 }
 
 const DEFAULT_CONFIG: DatasetConfig = {
@@ -48,7 +51,12 @@ function downloadBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url)
 }
 
-export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
+export function DatasetPanel({
+  engine,
+  onGenerated,
+  disabled = false,
+  onBusyChange,
+}: DatasetPanelProps) {
   const [service] = useState(() => new DatasetService(engine))
   const [config, setConfig] = useState<DatasetConfig>(DEFAULT_CONFIG)
   const [savedConfigs, setSavedConfigs] = useState<SavedDatasetConfig[]>([])
@@ -56,6 +64,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
   const [controller, setController] = useState<AbortController | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState('Ready')
+  const [busy, setBusy] = useState(false)
   const [rowCounts, setRowCounts] = useState<Record<string, number> | null>(
     null,
   )
@@ -93,6 +102,9 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
   }
 
   const generate = async (nextConfig = config) => {
+    if (busy || disabled) return
+    setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     setRowCounts(null)
     setFingerprint(null)
@@ -123,6 +135,8 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
     } finally {
       setController(null)
       setProgress(null)
+      setBusy(false)
+      onBusyChange?.(false)
     }
   }
 
@@ -130,7 +144,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
     const now = new Date().toISOString()
     const saved: SavedDatasetConfig = {
       id: globalThis.crypto.randomUUID(),
-      name: `${template.name} · ${config.recordCount} records · seed ${config.seed}`,
+      name: createDatasetConfigName(config),
       config,
       createdAt: now,
       updatedAt: now,
@@ -154,6 +168,8 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
   }
 
   const exportData = async (format: 'json' | 'csv') => {
+    if (busy || disabled) return
+    setBusy(true)
     setError(null)
     setStatus(`Exporting ${format.toUpperCase()}…`)
     try {
@@ -170,13 +186,20 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
     } catch (exportError) {
       setError(getErrorMessage(exportError))
       setStatus('Export failed')
+    } finally {
+      setBusy(false)
     }
   }
 
   const importData = async (file: File) => {
+    if (busy || disabled) return
+    setBusy(true)
+    onBusyChange?.(true)
     setError(null)
     setStatus('Importing dataset…')
     try {
+      if (file.size > 200 * 1024 * 1024)
+        throw new Error('Import files must be at most 200 MiB.')
       const text = await file.text()
       const result = file.name.toLowerCase().endsWith('.csv')
         ? await service.importCsv(config, selectedCsvTable, text)
@@ -189,6 +212,9 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
     } catch (importError) {
       setError(getErrorMessage(importError))
       setStatus('Import failed')
+    } finally {
+      setBusy(false)
+      onBusyChange?.(false)
     }
   }
 
@@ -394,7 +420,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={controller !== null}
+            disabled={busy || disabled}
             onClick={() => {
               const validConfig = validateConfig()
               if (validConfig) void generate(validConfig)
@@ -429,7 +455,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
 
         {rowCounts ? (
           <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3">
-            <p className="text-xs font-medium text-slate-300">Generated rows</p>
+            <p className="text-xs font-medium text-slate-300">Loaded rows</p>
             {Object.entries(rowCounts).map(([tableName, count]) => (
               <div
                 key={tableName}
@@ -441,7 +467,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
             ))}
             {fingerprint ? (
               <p className="mt-2 break-all font-mono text-[10px] text-cyan-400">
-                {fingerprint}
+                Configuration fingerprint: {fingerprint}
               </p>
             ) : null}
           </div>
@@ -477,17 +503,19 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
         <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
+            disabled={busy || disabled}
             onClick={() => void exportData('json')}
             className="rounded-md border border-slate-700 px-2 py-2 text-xs text-slate-300"
           >
-            Export JSON
+            Export generated JSON
           </button>
           <button
             type="button"
+            disabled={busy || disabled}
             onClick={() => void exportData('csv')}
             className="rounded-md border border-slate-700 px-2 py-2 text-xs text-slate-300"
           >
-            Export CSV
+            Export generated CSV
           </button>
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -510,6 +538,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
             <input
               type="file"
               accept=".json,.csv"
+              disabled={busy || disabled}
               onChange={(event) => {
                 const file = event.target.files?.[0]
                 if (file) void importData(file)
@@ -531,6 +560,7 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
               >
                 <button
                   type="button"
+                  disabled={busy || disabled}
                   onClick={() => {
                     setConfig(saved.config)
                     void generate(saved.config)

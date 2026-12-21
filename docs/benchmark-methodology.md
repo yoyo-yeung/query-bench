@@ -40,12 +40,14 @@ candidate state. The dataset is restored before setup for each variant.
 
 Two timing values are recorded:
 
-- **Engine-reported duration**: PGlite's query duration returned by the
-  database worker.
+- **Worker-observed query duration**: elapsed `performance.now()` around
+  PGlite's query promise inside the worker. Includes result decoding and
+  WebAssembly execution. PostgreSQL server-reported execution time is available
+  separately in analyzed plans.
 - **Client elapsed time**: wall-clock time measured around the main-thread
   database request.
 
-The UI labels these values separately. Engine-reported timing is preferred for
+The UI labels these values separately. Worker-observed timing is used for
 summary statistics, while client elapsed time provides a browser-visible
 request duration. Neither value represents a production PostgreSQL server.
 
@@ -57,7 +59,9 @@ separately. They are not included in query execution measurements.
 Warm-up iterations exercise the query and database state but are excluded from
 summary statistics. Raw warm-up records remain available for inspection.
 
-Measured iterations are repeated for both variants. A failed measured query is
+Warm-ups and measured queries execute in read-only transactions. Worker timing
+excludes transaction setup and commit, while client elapsed time includes both.
+Measured iterations are repeated for prepared variants. A failed measured query is
 recorded as a failure and remains visible. It is not silently removed.
 
 ## Ordering and cache limitations
@@ -75,9 +79,11 @@ documented environment and dataset configuration.
 
 ## Result comparison
 
-Successful query rows are converted to a deterministic row fingerprint.
+Complete successful query rows are converted to a diagnostic fingerprint using the selected
+ordered or multiset comparison mode. Truncated previews do not receive a fingerprint.
 The baseline and candidate fingerprints are compared for each measured
-iteration. Mismatches are counted and displayed. Query result verification
+iteration. Mismatches are counted and displayed. Nonzero floating tolerance can allow
+correctness to pass despite different exact fingerprints. Query result verification
 does not prove semantic equivalence for all possible SQL behavior; it compares
 the returned rows for the executed experiment.
 
@@ -87,8 +93,9 @@ The benchmark can run a finite correctness suite against the baseline and
 candidate queries. Each test case restores an equivalent dataset state,
 applies variant setup SQL, and executes a supported read-only query.
 
-The suite includes original, empty, small, duplicate-value, NULL-value,
-skewed, and multiple-seed datasets. Results use ordered or duplicate-aware
+The suite includes original, empty, small, duplicate-value, skewed, and
+multiple-seed datasets. Inventory has a nullable supplier column and gets a
+NULL-value case. Other templates use another seed while preserving their schemas. Results use ordered or duplicate-aware
 multiset semantics.
 
 Correctness reports distinguish equivalent, different, incompatible-schema,
@@ -98,7 +105,8 @@ previews are inconclusive. Known nondeterministic operations are unsupported.
 A passing finite suite does not prove mathematical equivalence for every
 possible database. A candidate is labelled a verified improvement only when
 the benchmark has no failures, correctness passes, all measured samples are
-valid, and the candidate mean is lower.
+valid, at least two samples per variant exist, the original case passes, and
+the candidate has a positive, lower mean. This is descriptive evidence only.
 
 ## Optional AI proposal workflow
 
@@ -131,7 +139,7 @@ actual values when PostgreSQL reports them.
 
 ## Statistics
 
-Summary statistics use engine-reported duration:
+Summary statistics use worker-observed query duration:
 
 - Minimum
 - Maximum
@@ -143,9 +151,10 @@ Summary statistics use engine-reported duration:
 - Speedup ratio: baseline mean / candidate mean
 - Percentage change: `(candidate mean - baseline mean) / baseline mean * 100`
 
-Speedup and percentage change are null when either mean is missing, invalid,
-or zero. A positive speedup ratio means the candidate mean is lower than the
-baseline mean. A negative percentage change means the candidate is faster.
+Speedup and percentage change are unavailable for incomplete or invalid
+measurements or a zero baseline mean. A zero candidate mean gives an undefined
+ratio with a nominal -100% change. A speedup ratio greater than 1 indicates a
+lower candidate mean. A negative percentage change means the candidate is faster.
 
 ## Failure handling
 
@@ -154,7 +163,9 @@ variant, iteration when available, timestamp, and error message.
 
 Setup failures stop query execution for that variant but do not prevent the
 other variant from running. A query failure during a measured iteration is
-recorded and the remaining iterations continue.
+recorded and remaining iterations continue. A query timeout aborts the run
+because worker recovery discards its database. Methodology version 2 identifies
+these changes. Older saved reports remain available and can be re-run.
 
 ## Reproducibility
 

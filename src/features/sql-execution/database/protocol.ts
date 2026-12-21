@@ -69,6 +69,8 @@ export const WorkerRequestSchema = z.discriminatedUnion('type', [
     sql: z.string(),
     params: z.array(SqlParameterSchema).optional(),
     maxRows: z.number().int().positive(),
+    readOnly: z.boolean().optional(),
+    preserveJson: z.boolean().optional(),
   }),
   z.object({
     type: z.literal('reset'),

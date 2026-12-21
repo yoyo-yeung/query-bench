@@ -68,7 +68,13 @@ describe('DatasetService with PGlite', () => {
     const database: DatabaseEngineApi = {
       initialize: () => engine.initialize(),
       execute: (sql, options) =>
-        engine.execute(sql, options?.params, options?.maxRows ?? 5_000),
+        engine.execute(
+          sql,
+          options?.params,
+          options?.maxRows ?? 5_000,
+          options?.readOnly,
+          options?.preserveJson,
+        ),
       reset: () => engine.reset(),
       introspect: () => engine.introspect(),
       cancel: async () => {},

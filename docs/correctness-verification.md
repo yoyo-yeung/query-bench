@@ -18,8 +18,8 @@ so repeated rows remain semantically significant.
 ## Column compatibility
 
 The service requires compatible column names and PostgreSQL data type IDs.
-Schema differences are reported as incompatible rather than treated as row
-difference.
+Schema differences are reported as incompatible. Duplicate column names are
+inconclusive because the object-row API cannot represent both values; use aliases.
 
 Column compatibility is currently positional. Reordering columns changes the
 result schema and is reported as incompatible.
@@ -34,20 +34,22 @@ The comparison preserves types and exact numeric precision:
 - Floating-point columns can use a configurable absolute tolerance.
 - Date and timestamp values are normalized to ISO UTC when they are PostgreSQL
   date/timestamp values or valid ISO date/timestamp strings.
-- JSON values are compared after sorting object keys.
+- Real correctness queries compare PostgreSQL JSON/JSONB output text to preserve
+  exact numeric literals. JSONB normalizes object key order in PostgreSQL. JSON
+  text differences can conservatively report a mismatch.
 - Arrays and other object values preserve their structure.
 
 Normalization limitations:
 
-- JavaScript `Date` precision is millisecond precision. Sub-millisecond
-  timestamp precision may not be represented by the browser value.
+- Scalar timestamps are requested as PostgreSQL text and normalization preserves
+  microseconds. Array/other composite values still depend on PGlite decoding.
 - ISO parsing can normalize timezone offsets, but cannot recover original
   timezone metadata.
 - Numeric tolerance is an absolute decimal tolerance. It is not a relative
   tolerance.
 - A numeric string and a JavaScript number are treated as different types.
-- JSON object key order is ignored, but JSON duplicate object keys cannot be
-  recovered after parsing.
+- Approximate multiset matching uses a one-to-one assignment when exact matching
+  fails. Above 200 rows in that case the result is inconclusive to bound work.
 
 ## Truncation
 
@@ -64,13 +66,13 @@ Automatic verification can test:
 - An empty dataset
 - A small dataset
 - A dataset with duplicate categorical values
-- A dataset containing NULL values
+- NULL-value inventory datasets when the schema has nullable columns
 - A skewed distribution
 - Multiple random seeds
 
 The baseline and candidate databases are reset and prepared independently
 with the same dataset configuration. Setup SQL is applied separately to each
-database, and the same read-only query is executed against both states.
+database, and each variant query executes in a PostgreSQL read-only transaction.
 
 ## Read-only and nondeterministic safety
 
@@ -117,7 +119,8 @@ A candidate is labelled a verified improvement only when:
 
 - The benchmark has no recorded failure.
 - Correctness verification reports `passed`.
-- Every measured sample is valid.
+- Every measured sample is valid and at least two samples exist per variant.
+- The original generated case passes.
 - The candidate mean is lower than the baseline mean.
 
 Correctness verification is not a substitute for query semantics review,

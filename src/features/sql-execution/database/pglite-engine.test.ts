@@ -74,6 +74,25 @@ describe('PGliteEngine', () => {
     })
   })
 
+  it('prevents mutations in read-only queries and preserves timestamp and JSON precision', async () => {
+    const engine = new PGliteEngine()
+    engines.push(engine)
+    await engine.execute('CREATE TABLE items (id integer)', undefined, 1)
+    await expect(
+      engine.execute('INSERT INTO items VALUES (1)', undefined, 1, true),
+    ).rejects.toThrow(/read-only/i)
+    const result = await engine.execute(
+      "SELECT count(*)::int AS count, '2025-01-01 00:00:00.000001+00'::timestamptz AS instant, '{\"n\":9007199254740993}'::jsonb AS payload FROM items",
+      undefined,
+      1,
+      true,
+      true,
+    )
+    expect(result.rows[0].count).toBe(0)
+    expect(result.rows[0].instant).toContain('000001')
+    expect(result.rows[0].payload).toContain('9007199254740993')
+  })
+
   it('reports invalid SQL and resets the in-memory database', async () => {
     const engine = new PGliteEngine()
     engines.push(engine)

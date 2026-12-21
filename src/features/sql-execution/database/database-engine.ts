@@ -36,6 +36,8 @@ export type ExecuteQueryOptions = {
   params?: SqlParameter[]
   timeoutMs?: number
   maxRows?: number
+  readOnly?: boolean
+  preserveJson?: boolean
 }
 
 export type DatabaseEngineApi = {
@@ -134,6 +136,8 @@ export class DatabaseEngine implements DatabaseEngineApi {
         sql,
         params: options.params,
         maxRows,
+        readOnly: options.readOnly,
+        preserveJson: options.preserveJson,
       },
       timeoutMs,
     )
@@ -195,7 +199,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
       this.pending.delete(id)
     }
 
-    await this.recover()
+    if (pendingIds.length > 0) await this.recover()
   }
 
   dispose(): void {
@@ -212,7 +216,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
 
   private async sendRequest(
     request: WorkerRequestData,
-    timeoutMs?: number,
+    timeoutMs = 30_000,
   ): Promise<WorkerResponse> {
     const requestId = this.createRequestId()
     const worker = this.ensureWorker()
@@ -229,9 +233,18 @@ export class DatabaseEngine implements DatabaseEngineApi {
         pendingRequest.timeout = setTimeout(() => {
           this.pending.delete(requestId)
           reject(new QueryTimeoutError(timeoutMs))
-          void this.recover().catch((error: unknown) => {
-            console.error('Database recovery failed after timeout.', error)
-          })
+          this.rejectAll(
+            new DatabaseEngineError(
+              'The database worker was reset after a timeout.',
+            ),
+          )
+          if (request.type === 'init') {
+            this.terminateWorker()
+          } else {
+            void this.recover().catch(() => {
+              // The next request can retry initialization.
+            })
+          }
         }, timeoutMs)
       }
     })
@@ -255,9 +268,10 @@ export class DatabaseEngine implements DatabaseEngineApi {
 
     const worker = this.workerFactory()
     worker.addEventListener('message', (event) => {
-      this.handleMessage(event.data)
+      if (this.worker === worker) this.handleMessage(event.data)
     })
     worker.addEventListener('error', (event) => {
+      if (this.worker !== worker) return
       const error = new DatabaseEngineError(
         event.message || 'The database worker failed.',
       )
@@ -322,6 +336,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
     if (this.recoveryPromise) return this.recoveryPromise
 
     this.recoveryPromise = (async () => {
+      this.rejectAll(new DatabaseEngineError('The database worker was reset.'))
       this.initializationPromise = null
       this.terminateWorker()
       await this.initialize()

@@ -7,7 +7,7 @@
 - Feature-oriented repository boundaries
 - Static GitHub Pages deployment configuration
 
-## Phase 2: Browser database execution — complete
+## Phase 2: Browser database execution — implemented
 
 - PGlite initialization in a Web Worker
 - Runtime validation for worker messages
@@ -18,7 +18,7 @@
 - In-memory database reset
 - IndexedDB experiment persistence
 
-## Phase 3: Dataset generation — complete
+## Phase 3: Dataset generation — implemented
 
 - E-commerce, inventory, and event analytics templates
 - Reproducible seeded generation and deterministic fingerprints
@@ -29,7 +29,7 @@
 - IndexedDB configuration persistence and regeneration
 - JSON dataset and CSV table import/export
 
-## Phase 4: Benchmarking — complete
+## Phase 4: Benchmarking — implemented
 
 - Baseline/candidate query configuration
 - Independent database state preparation
@@ -48,7 +48,7 @@
 - Structured model output validation and confirmation gate
 - Free-model availability/pricing validation
 
-## Phase 5: Analysis and visualization — complete
+## Phase 5: Analysis and visualization — implemented
 
 - PostgreSQL EXPLAIN and approved EXPLAIN ANALYZE capture
 - Typed nested plan model and raw JSON inspection
@@ -68,3 +68,14 @@
 - Import/export of experiment definitions and results
 - Storage lifecycle and quota handling
 - Optional user-provided OpenRouter integration
+
+## Release hardening and remaining work
+
+- See [implementation review](docs/implementation-review.md) for verified checks
+  and outstanding limitations.
+- Persist actual database snapshots if durable arbitrary workspace edits become
+  a product requirement.
+- Move large correctness matching and import parsing off the main thread.
+- Add broader browser compatibility and workload profiling.
+- Add experiment import and richer reproducibility metadata.
+- Confirm the licence and live GitHub Pages URL with the repository owner.

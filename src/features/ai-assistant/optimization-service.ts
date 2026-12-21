@@ -57,9 +57,9 @@ export class OptimizationService {
         'The candidate SQL is not a supported read-only query.',
       )
     }
-    if (parsed.setupSql && isDestructiveSetup(parsed.setupSql)) {
+    if (parsed.setupSql?.trim() && !isSupportedIndexSetup(parsed.setupSql)) {
       throw new OptimizationProposalError(
-        'The setup SQL contains destructive statements. Review it before use.',
+        'AI setup SQL must be a single CREATE INDEX statement.',
       )
     }
     return {
@@ -70,12 +70,11 @@ export class OptimizationService {
   }
 }
 
-function isDestructiveSetup(sql: string): boolean {
-  const normalized = sql
-    .replace(/--.*$/gm, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/'(?:''|[^'])*'/g, '')
-  return /\b(DROP|TRUNCATE|DELETE|UPDATE|INSERT|MERGE|ALTER|CREATE\s+(?:OR\s+REPLACE\s+)?TABLE)\b/i.test(
-    normalized,
+function isSupportedIndexSetup(sql: string): boolean {
+  return (
+    /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+[^;]+;?$/i.test(sql.trim()) &&
+    !/\b(DROP|TRUNCATE|DELETE|UPDATE|INSERT|MERGE|ALTER|CALL|DO|COPY)\b/i.test(
+      sql,
+    )
   )
 }

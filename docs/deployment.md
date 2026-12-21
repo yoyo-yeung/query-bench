@@ -45,3 +45,10 @@ Verify:
 - No browser console error indicates a missing subpath asset.
 
 The GitHub Pages URL is not claimed as verified until these checks are complete.
+
+## Local production verification
+
+The release audit validated the production build under the repository-style
+`/query-bench/` base using Chromium and Vite preview. All 12 browser tests passed,
+including PGlite WASM/data loading, worker execution and real benchmark
+measurements. See [implementation review](implementation-review.md).

@@ -13,7 +13,7 @@ is static; no runtime server or hosted database is required.
 ## Boundary map
 
 - `src/app`: application composition and top-level providers.
-- `src/features/workbench`: responsive application shell and workspace UI.
+- `src/features/sql-execution/components`: responsive application shell and workspace UI.
 - `src/features/dataset-generation`: reproducible dataset specifications and
   generation orchestration, worker protocols, persistence, and UI.
 - `src/features/sql-execution`: database execution API and worker boundaries.
@@ -26,7 +26,7 @@ is static; no runtime server or hosted database is required.
   proposal validation, and confirmation-gated UI.
 - `src/features/experiment-persistence`: IndexedDB schemas and experiment
   persistence.
-- `src/features/statistical-analysis`: deterministic descriptive statistics
+- `src/features/benchmarking/statistics.ts`: deterministic descriptive statistics
   and comparison calculations.
 
 ## Database execution model
@@ -41,10 +41,10 @@ contain query results, schema metadata, or structured database errors.
 
 PGlite's query API does not provide a reliable cancellation signal. Query
 timeouts and user cancellation therefore terminate the worker and create a
-fresh worker/database. This guarantees recovery from a stuck query. The
+fresh worker/database. All pending requests are rejected when the worker is replaced. Initialization, reset and introspection also have deadlines. The
 database is intentionally in-memory and temporary.
 
-Query results are capped at a configurable row limit. The UI defaults to 5,000
+Result previews are capped after PGlite materializes the query response. The UI defaults to 5,000
 rows and reports when a result was truncated.
 
 ## Schema and SQL behavior
@@ -65,7 +65,7 @@ the selected template schema, and loads generated rows through the database
 engine in configurable batches.
 
 A dedicated dataset worker generates rows. The service requests batches by
-table and offset, which keeps large row arrays out of the main browser thread.
+table and offset, which limits the number of generated rows transferred through the main thread at once.
 Abort signals terminate the generation worker and cancel any active database
 request. The database engine then recovers by replacing its worker.
 
@@ -86,12 +86,12 @@ dataset services. It restores each dataset in its own database worker, applies
 the variant setup SQL, runs warm-ups, and then executes measured queries.
 
 Measured query order alternates when enabled. The service records both PGlite
-engine-reported duration and client elapsed time. Dataset generation and setup
+worker-observed query duration and client elapsed time. Dataset generation and setup
 durations are stored separately and are never included in query measurements.
 
 Warm-up records are retained in raw results but excluded from summary
 statistics. Query failures are recorded as failures rather than removed.
-Successful result fingerprints are compared for each measured iteration.
+Complete result fingerprints are compared for each measured iteration.
 
 The service calculates summary statistics in a UI-independent module. The UI
 renders raw measurements, summary cards, and charts. Saved benchmark
@@ -132,12 +132,11 @@ duplicate multiplicity while ignoring row order.
 
 Column names and PostgreSQL data type IDs are checked before row comparison.
 Numeric values use exact decimal parsing. Float columns can use a configured
-absolute tolerance. Date/timestamp values are normalized to ISO UTC. JSON
-objects are key-sorted for comparison.
+absolute tolerance. Date/timestamp strings retain microsecond precision. Correctness queries preserve
+JSON/JSONB as PostgreSQL text to avoid JavaScript numeric rounding.
 
 `CorrectnessVerificationService` restores equivalent baseline/candidate
-dataset states, applies variant setup SQL, executes only supported read-only
-queries, and compares complete results. It rejects known nondeterministic
+dataset states, applies variant setup SQL, executes supported queries in read-only PostgreSQL transactions, and compares complete results. It rejects known nondeterministic
 operations and reports truncated results as inconclusive.
 
 Correctness reports are stored with benchmark runs. A candidate can be labelled
@@ -155,10 +154,9 @@ public models endpoint before a chat request. Paid models are rejected.
 The API key is held in memory only and is never persisted or included in
 benchmark exports.
 
-The assistant receives schema, indexes, execution plan, benchmark statistics,
-correctness results, and baseline SQL. Raw table contents are excluded unless
-explicitly approved at the service boundary. The UI does not enable raw-row
-approval.
+The assistant receives only explicitly approved baseline SQL and the configured
+synthetic table/column schema, with default expressions omitted. Results, plans,
+indexes, and correctness reports stay local. Model discovery requires a user action.
 
 Model output is parsed with Zod and treated as untrusted. Candidate SQL must
 be supported read-only SQL. Setup SQL is reviewed by the user, and destructive
@@ -171,7 +169,7 @@ real PGlite measurements before a verified-improvement label is produced.
 
 ## Data and state
 
-- Zustand holds shared UI and experiment state.
+- React component state holds UI state. Zustand is a transitive React Flow dependency.
 - IndexedDB stores durable SQL experiments, query history, and dataset
   configurations.
 - Benchmark persistence is implemented through the benchmark feature.

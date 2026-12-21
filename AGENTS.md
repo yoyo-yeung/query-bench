@@ -5,8 +5,10 @@
 - QueryBench is entirely client-side and deploys as static assets to GitHub Pages.
 - Do not add a backend, serverless function, hosted database, authentication,
   account system, or Docker requirement.
-- Keep all databases and experiment data in browser storage. Never transmit
-  database contents or SQL to an external service.
+- Keep databases and experiment data in browser storage. Optional OpenRouter
+  requests may include baseline SQL and the configured synthetic table/column
+  schema only after explicit approval for each request. Never transmit result
+  rows, execution plans, indexes, correctness reports, or database contents.
 - Core functionality must work without API keys. OpenRouter integration is
   optional and must use user-provided credentials supplied at runtime.
 - Never bundle private API keys or secrets in frontend assets.

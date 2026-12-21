@@ -36,16 +36,18 @@ Screenshots are captured from the production build with Playwright.
   warm-ups, alternating execution order, setup separation, raw measurements,
   and failure recording.
 - Duplicate-aware correctness verification across original, empty, small,
-  duplicate-value, NULL-value, skewed, and multiple-seed datasets.
+  duplicate-value, skewed, and multiple-seed datasets, with nullable-column
+  cases for the inventory template.
 - Interactive React Flow execution-plan trees, side-by-side plan comparison,
   raw JSON, node details, and deterministic rule-based findings.
 - Optional OpenRouter optimisation proposals with structured output,
-  user confirmation, free-model validation, and no raw-table-content transfer
-  by default.
+  user confirmation, free-model validation, and per-request approval for baseline SQL and schema.
 
 ## Database experiment examples
 
-QueryBench supports experiments such as:
+Choose **Index comparison** or **Join aggregation comparison** under **Run a showcase**
+to execute a configured experiment with correctness verification. QueryBench
+also supports experiments such as:
 
 - Index versus no index.
 - Single-column versus composite indexes.
@@ -92,7 +94,7 @@ The application is organized by feature boundary:
 QueryBench uses static Vite assets only. It has no backend, serverless function,
 hosted database, authentication, account system, or Docker requirement.
 
-PGlite and Monaco/React Flow workers are bundled as static assets. GitHub Pages
+PGlite and Monaco workers are bundled as static assets. GitHub Pages
 serves the application under `/query-bench/`. The build does not require
 cross-origin isolation or custom response headers.
 
@@ -102,7 +104,6 @@ cross-origin isolation or custom response headers.
 - Vite and Tailwind CSS
 - PGlite PostgreSQL
 - Web Workers
-- Zustand
 - IndexedDB
 - Zod
 - Monaco Editor
@@ -121,7 +122,7 @@ The benchmark engine:
 2. Applies baseline/candidate setup SQL separately.
 3. Runs configurable warm-ups.
 4. Runs measured iterations, alternating execution order where enabled.
-5. Records engine-reported duration and client elapsed time.
+5. Records worker-observed query duration and client elapsed time.
 6. Keeps dataset generation and setup durations separate.
 7. Records failures rather than silently excluding them.
 8. Calculates minimum, maximum, mean, median, sample standard deviation, P95,
@@ -129,17 +130,20 @@ The benchmark engine:
 
 See [benchmark methodology](docs/benchmark-methodology.md).
 
-### Actual measured example
+### Measured results
 
-The following values were observed in a local Chromium/PGlite browser run:
+The production Chromium release test ran the index comparison with seed 42,
+100 base records, three measured iterations and no warm-ups.
 
-| Baseline mean | Candidate mean | Speedup | Percentage change | Correctness               | Verified improvement |
-| ------------- | -------------- | ------- | ----------------- | ------------------------- | -------------------- |
-| 0.540 ms      | 0.800 ms       | 0.675x  | +48.15%           | Passed 8 controlled cases | No                   |
+| Baseline mean | Candidate mean | Speedup | Percentage change | Correctness      | Verified improvement |
+| ------------- | -------------- | ------- | ----------------- | ---------------- | -------------------- |
+| 0.567 ms      | 0.767 ms       | 0.739x  | +35.29%           | 8/8 cases passed | No                   |
 
-This is a browser/WASM timing example, not a production PostgreSQL benchmark.
-Hardware, browser scheduling, WASM compilation, worker communication, memory
-pressure, and CPU contention can change the result.
+The candidate was slower in this browser run. See
+[implementation review](docs/implementation-review.md) for configuration, raw
+summary statistics and validation evidence. Browser scheduling, WASM
+compilation, worker communication, memory pressure and CPU contention affect
+the timings.
 
 ## Correctness verification
 
@@ -163,8 +167,8 @@ See [correctness verification](docs/correctness-verification.md).
 OpenRouter integration is optional and disabled without a user-provided key.
 The assistant:
 
-1. Sends schema, indexes, plan, benchmark statistics, correctness results,
-   and baseline SQL.
+1. Requests explicit approval to send the baseline SQL and configured
+   synthetic table/column schema.
 2. Requests structured proposals from `openrouter/free` or another compatible
    free model.
 3. Validates model output with Zod.
@@ -172,8 +176,8 @@ The assistant:
 5. Applies candidate SQL/setup only after confirmation.
 6. Requires a separate correctness and performance benchmark run.
 
-Raw table contents are not sent by default. API keys remain in memory and are
-never persisted or exported.
+Result rows, plans, indexes and correctness reports remain local. API keys
+remain in memory and are never persisted or exported.
 
 See [AI design](docs/ai-design.md).
 
@@ -211,7 +215,8 @@ restoration, cancellation, report export, and unavailable AI services.
 
 ## Privacy and security
 
-- Database contents and SQL stay in browser storage and Web Workers.
+- Database contents stay in the browser. The optional AI workflow sends only
+  explicitly approved baseline SQL and synthetic schema to OpenRouter.
 - Core functionality requires no API key.
 - OpenRouter credentials are supplied by the user and stored only in memory.
 - No credentials are included in frontend assets, logs, exports, or saved
@@ -231,6 +236,8 @@ restoration, cancellation, report export, and unavailable AI services.
   database.
 - IndexedDB availability and browser storage quotas vary.
 - Large datasets require explicit confirmation and may strain mobile browsers.
+- Workspace databases are temporary; IndexedDB saves configurations, SQL history
+  and benchmark reports. Regenerate a dataset after reloading the page.
 
 ## Future improvements
 
@@ -250,5 +257,7 @@ restoration, cancellation, report export, and unavailable AI services.
 - [Execution plan analysis](docs/execution-plan-analysis.md)
 - [AI design](docs/ai-design.md)
 - [GitHub Pages deployment](docs/deployment.md)
+- [Testing](docs/testing.md)
+- [Implementation review](docs/implementation-review.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)

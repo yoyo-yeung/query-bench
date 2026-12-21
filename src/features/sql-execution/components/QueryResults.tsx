@@ -32,6 +32,7 @@ export function QueryResults({ result, error, running }: QueryResultsProps) {
         </h2>
         {result ? (
           <span className="text-xs text-slate-500">
+            {result.truncated ? 'Preview: ' : ''}
             {result.rows.length} rows · {result.durationMs.toFixed(1)} ms
           </span>
         ) : null}

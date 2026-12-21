@@ -52,11 +52,16 @@ describe('CorrectnessVerificationService', () => {
       'empty',
       'small',
       'duplicates',
-      'null-values',
+      'seed-variation',
       'skewed',
       'seed-variation',
       'seed-variation',
     ])
+    expect(
+      cases.every(
+        (testCase) => testCase.datasetConfig.template === 'e-commerce',
+      ),
+    ).toBe(true)
     expect(cases[6].datasetConfig.seed).not.toBe(cases[7].datasetConfig.seed)
   })
 

@@ -33,26 +33,33 @@ export async function saveDatasetConfig(
 ): Promise<void> {
   const config = SavedDatasetConfigSchema.parse(input)
   const database = await openDatabase()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).put(config)
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () =>
-      reject(new Error('Could not save the dataset configuration.'))
-  })
-  database.close()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readwrite')
+      transaction.objectStore(STORE_NAME).put(config)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = transaction.onerror = () =>
+        reject(new Error('Could not save the dataset configuration.'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export async function listDatasetConfigs(): Promise<SavedDatasetConfig[]> {
   const database = await openDatabase()
-  const values = await new Promise<unknown[]>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readonly')
-    const request = transaction.objectStore(STORE_NAME).getAll()
-    request.onerror = () =>
-      reject(new Error('Could not read dataset configurations.'))
-    request.onsuccess = () => resolve(request.result)
-  })
-  database.close()
+  let values: unknown[]
+  try {
+    values = await new Promise<unknown[]>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readonly')
+      const request = transaction.objectStore(STORE_NAME).getAll()
+      request.onerror = () =>
+        reject(new Error('Could not read dataset configurations.'))
+      request.onsuccess = () => resolve(request.result)
+    })
+  } finally {
+    database.close()
+  }
 
   return values
     .map((value) => SavedDatasetConfigSchema.safeParse(value))
@@ -63,14 +70,17 @@ export async function listDatasetConfigs(): Promise<SavedDatasetConfig[]> {
 
 export async function deleteDatasetConfig(id: string): Promise<void> {
   const database = await openDatabase()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).delete(id)
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () =>
-      reject(new Error('Could not delete the dataset configuration.'))
-  })
-  database.close()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readwrite')
+      transaction.objectStore(STORE_NAME).delete(id)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = transaction.onerror = () =>
+        reject(new Error('Could not delete the dataset configuration.'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export function createDatasetConfigName(config: DatasetConfig): string {

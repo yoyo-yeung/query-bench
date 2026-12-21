@@ -1,9 +1,5 @@
 import { z } from 'zod'
-import {
-  DatasetConfigSchema,
-  type DatasetConfig,
-  type DatasetRow,
-} from './types'
+import { DatasetConfigSchema, type DatasetConfig } from './types'
 
 export const DatasetBatchSchema = z.object({
   tableName: z.string(),
@@ -20,7 +16,7 @@ export const DatasetWorkerRequestSchema = z.discriminatedUnion('type', [
     config: DatasetConfigSchema,
     tableName: z.string(),
     offset: z.number().int().nonnegative(),
-    count: z.number().int().positive(),
+    count: z.number().int().positive().max(1_000),
   }),
 ])
 
@@ -46,8 +42,4 @@ export type DatasetBatchRequest = {
   tableName: string
   offset: number
   count: number
-}
-
-export function parseDatasetBatchRows(batch: DatasetBatch): DatasetRow[] {
-  return batch.rows
 }

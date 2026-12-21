@@ -183,6 +183,24 @@ describe('OpenRouterClient', () => {
     ).rejects.toBeInstanceOf(OpenRouterPaidModelError)
   })
 
+  it('does not contact OpenRouter when the request is already cancelled', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const fetchImpl = createFetch(jsonResponse({}))
+    const client = new OpenRouterClient({ apiKey: 'test-key', fetchImpl })
+    await expect(
+      client.requestOptimization(
+        context,
+        {
+          model: 'openrouter/free',
+          timeoutMs: 30_000,
+        },
+        controller.signal,
+      ),
+    ).rejects.toBeInstanceOf(OpenRouterCancelledError)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
   it('supports request cancellation', async () => {
     const controller = new AbortController()
     const fetchImpl: FetchImplementation = vi.fn(async (input, init) => {

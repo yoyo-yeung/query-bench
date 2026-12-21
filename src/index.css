@@ -76,6 +76,31 @@ html[data-theme='light'] [class~='text-slate-500'] {
   color: #64748b !important;
 }
 
+html[data-theme='light'] [class~='text-cyan-200'],
+html[data-theme='light'] [class~='text-cyan-300'],
+html[data-theme='light'] [class~='text-cyan-400'] {
+  color: #0e7490 !important;
+}
+
+html[data-theme='light'] [class~='text-amber-200'],
+html[data-theme='light'] [class~='text-amber-300'] {
+  color: #92400e !important;
+}
+
+html[data-theme='light'] [class~='text-red-200'],
+html[data-theme='light'] [class~='text-red-300'] {
+  color: #b91c1c !important;
+}
+
+html[data-theme='light'] [class~='text-emerald-300'],
+html[data-theme='light'] [class~='text-emerald-400'] {
+  color: #047857 !important;
+}
+
+html[data-theme='light'] [class~='hover:text-cyan-300']:hover {
+  color: #0e7490 !important;
+}
+
 body {
   margin: 0;
   min-width: 320px;
@@ -93,6 +118,7 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
+a:focus-visible,
 summary:focus-visible {
   outline: 2px solid #22d3ee;
   outline-offset: 2px;

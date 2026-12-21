@@ -117,6 +117,34 @@ describe('BenchmarkService', () => {
     expect(run.summary.candidate.validCount).toBe(2)
   })
 
+  it('skips all measured queries and plans after variant setup fails', async () => {
+    const baselineDatabase = createDatabase(
+      vi.fn(async (): Promise<QueryResult> => {
+        throw new Error('invalid setup')
+      }),
+    )
+    const candidateDatabase = createDatabase(
+      vi.fn(async (): Promise<QueryResult> => ({
+        rows: [{ answer: 1 }],
+        columns: [{ name: 'answer', dataTypeId: 23 }],
+        truncated: false,
+        durationMs: 1,
+      })),
+    )
+    const service = new BenchmarkService({
+      baselineDatabase,
+      candidateDatabase,
+      baselineDatasetService: createDatasetService(baselineDatabase),
+      candidateDatasetService: createDatasetService(candidateDatabase),
+    })
+    const run = await service.run(config({ baselineSetupSql: 'INVALID' }))
+    expect(baselineDatabase.execute).toHaveBeenCalledTimes(1)
+    expect(run.summary.baseline.validCount).toBe(0)
+    expect(run.summary.speedupRatio).toBeNull()
+    expect(run.summary.candidateVerifiedImprovement).toBe(false)
+    expect(run.plans.baseline).toBeNull()
+  })
+
   it('excludes warm-ups and alternates measured execution order', async () => {
     const callOrder: string[] = []
     const database = (variant: 'baseline' | 'candidate'): DatabaseEngineApi =>

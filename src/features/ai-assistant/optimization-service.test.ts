@@ -37,6 +37,19 @@ describe('OptimizationService', () => {
     ).toThrow(/read-only/)
   })
 
+  it('rejects arbitrary AI setup commands', () => {
+    const service = new OptimizationService(new OpenRouterClient())
+    expect(() =>
+      service.confirmProposal(
+        {
+          ...proposal('SELECT 1'),
+          setupSql: "DO $$ BEGIN RAISE NOTICE 'bad'; END $$",
+        },
+        true,
+      ),
+    ).toThrow(/single CREATE INDEX/)
+  })
+
   it('detects an incorrect proposed rewrite through result comparison', () => {
     const accepted = new OptimizationService(
       new OpenRouterClient(),

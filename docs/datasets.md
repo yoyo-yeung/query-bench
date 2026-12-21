@@ -77,7 +77,8 @@ The template definition controls each table's row count:
   10% (minimum 5), stock movements = 4x base.
 - Event analytics: users = base count, sessions = 2x base, events = 10x base.
 
-The UI displays row counts for every generated table.
+The UI displays row counts for loaded tables. The configuration fingerprint
+identifies the generator settings. Imported rows can differ from generated rows.
 
 ## Deterministic generation
 
@@ -108,5 +109,8 @@ and every insert is parameterized.
 
 Configurations are saved in IndexedDB. JSON exports contain all tables,
 configuration, and fingerprint. CSV exports contain one selected table.
-JSON import restores all tables; CSV import creates the selected table in a
-clean temporary database.
+JSON import checks configured row counts and validates required values before
+resetting the workspace. CSV import validates headers, widths and configured row
+limits, then creates the selected table in a clean temporary database. The export
+buttons regenerate from the current configuration. They do not export edits made
+to workspace tables.

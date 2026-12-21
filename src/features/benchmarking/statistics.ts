@@ -67,6 +67,7 @@ export function calculateSpeedup(
     baselineMeanMs === null ||
     candidateMeanMs === null ||
     baselineMeanMs <= 0 ||
+    candidateMeanMs < 0 ||
     !Number.isFinite(baselineMeanMs) ||
     !Number.isFinite(candidateMeanMs)
   ) {
@@ -140,7 +141,13 @@ export function summarizeMeasurements(
     ).length,
     sampleCount: candidate.length,
   })
-  const speedup = calculateSpeedup(baselineStats.meanMs, candidateStats.meanMs)
+  const complete = [baselineStats, candidateStats].every(
+    (stats) =>
+      stats.validCount === stats.sampleCount && stats.failureCount === 0,
+  )
+  const speedup = complete
+    ? calculateSpeedup(baselineStats.meanMs, candidateStats.meanMs)
+    : { speedupRatio: null, percentageChange: null }
 
   return {
     baseline: baselineStats,

@@ -40,28 +40,35 @@ export async function saveBenchmarkExperiment(
 ): Promise<void> {
   const parsed = SavedBenchmarkExperimentSchema.parse(experiment)
   const database = await openDatabase()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).put(parsed)
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () =>
-      reject(new Error('Could not save benchmark experiment.'))
-  })
-  database.close()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readwrite')
+      transaction.objectStore(STORE_NAME).put(parsed)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = transaction.onerror = () =>
+        reject(new Error('Could not save benchmark experiment.'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export async function listBenchmarkExperiments(): Promise<
   SavedBenchmarkExperiment[]
 > {
   const database = await openDatabase()
-  const values = await new Promise<unknown[]>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readonly')
-    const request = transaction.objectStore(STORE_NAME).getAll()
-    request.onerror = () =>
-      reject(new Error('Could not read benchmark experiments.'))
-    request.onsuccess = () => resolve(request.result)
-  })
-  database.close()
+  let values: unknown[]
+  try {
+    values = await new Promise<unknown[]>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readonly')
+      const request = transaction.objectStore(STORE_NAME).getAll()
+      request.onerror = () =>
+        reject(new Error('Could not read benchmark experiments.'))
+      request.onsuccess = () => resolve(request.result)
+    })
+  } finally {
+    database.close()
+  }
 
   return values
     .map((value) => SavedBenchmarkExperimentSchema.safeParse(value))
@@ -72,20 +79,33 @@ export async function listBenchmarkExperiments(): Promise<
 
 export async function deleteBenchmarkExperiment(id: string): Promise<void> {
   const database = await openDatabase()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).delete(id)
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () =>
-      reject(new Error('Could not delete benchmark experiment.'))
-  })
-  database.close()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readwrite')
+      transaction.objectStore(STORE_NAME).delete(id)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = transaction.onerror = () =>
+        reject(new Error('Could not delete benchmark experiment.'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export function exportBenchmarkJson(run: BenchmarkRun): Blob {
-  return new Blob([JSON.stringify(run, null, 2)], {
-    type: 'application/json;charset=utf-8',
-  })
+  return new Blob(
+    [
+      JSON.stringify(
+        run,
+        (_, value: unknown) =>
+          typeof value === 'bigint' ? value.toString() : value,
+        2,
+      ),
+    ],
+    {
+      type: 'application/json;charset=utf-8',
+    },
+  )
 }
 
 export function exportBenchmarkCsv(run: BenchmarkRun): Blob {

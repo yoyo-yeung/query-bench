@@ -136,6 +136,43 @@ describe('ResultComparisonService', () => {
     expect(toleranceReport.status).toBe('equivalent')
   })
 
+  it('finds one-to-one approximate matches even when exact matches compete', () => {
+    const columns = [{ name: 'value', dataTypeId: 701 }]
+    const report = service.compare(
+      result([{ value: 0 }, { value: 0.1 }], columns),
+      result([{ value: 0.1 }, { value: 0.2 }], columns),
+      { mode: 'multiset', floatingTolerance: 0.11 },
+    )
+    expect(report.status).toBe('equivalent')
+  })
+
+  it('marks duplicate result column names inconclusive', () => {
+    const duplicate = result(
+      [{ value: 1 }],
+      [
+        { name: 'value', dataTypeId: 23 },
+        { name: 'value', dataTypeId: 23 },
+      ],
+    )
+    expect(
+      service.compare(duplicate, duplicate, {
+        mode: 'multiset',
+        floatingTolerance: 0,
+      }).status,
+    ).toBe('inconclusive')
+  })
+
+  it('distinguishes timestamps at microsecond precision', () => {
+    const columns = [{ name: 'value', dataTypeId: 1184 }]
+    expect(
+      service.compare(
+        result([{ value: '2025-01-01 00:00:00.000001+00' }], columns),
+        result([{ value: '2025-01-01 00:00:00.000002+00' }], columns),
+        { mode: 'ordered', floatingTolerance: 0 },
+      ).status,
+    ).toBe('different')
+  })
+
   it('marks truncated previews inconclusive', () => {
     const report = service.compare(
       result([{ value: 1 }], undefined, true),

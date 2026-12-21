@@ -8,15 +8,21 @@ export type OptimizationPrompt = {
 export function buildOptimizationPrompt(input: AIContext): OptimizationPrompt {
   const context = AIContextSchema.parse(input)
   const sql = escapeUntrusted(context.baselineSql)
-  const schema = JSON.stringify(context.schema)
-  const indexes = JSON.stringify(context.indexes)
-  const plan = JSON.stringify(context.executionPlan)
-  const benchmark = JSON.stringify(context.benchmarkSummary)
-  const correctness = JSON.stringify(context.correctness)
-  const rawRows =
-    context.includeRawRows && context.rawRows
-      ? JSON.stringify(context.rawRows)
-      : 'Not approved or provided.'
+  const schema = escapeUntrusted(
+    JSON.stringify(
+      context.schema.map((table) => ({
+        ...table,
+        columns: table.columns.map(
+          ({ name, dataType, isNullable, ordinalPosition }) => ({
+            name,
+            dataType,
+            isNullable,
+            ordinalPosition,
+          }),
+        ),
+      })),
+    ),
+  )
 
   return {
     system:
@@ -32,12 +38,7 @@ export function buildOptimizationPrompt(input: AIContext): OptimizationPrompt {
       sql +
       '\n</untrusted_sql>\n' +
       `<schema>${schema}</schema>\n` +
-      `<indexes>${indexes}</indexes>\n` +
-      `<execution_plan>${plan}</execution_plan>\n` +
-      `<benchmark_statistics>${benchmark}</benchmark_statistics>\n` +
-      `<correctness_verification>${correctness}</correctness_verification>\n` +
-      `<approved_raw_rows>${rawRows}</approved_raw_rows>\n` +
-      'Do not send or infer raw table contents unless explicitly approved. ' +
+      'Raw rows, execution plans and correctness results are withheld. Not approved or provided. ' +
       'For each proposal, explain the reasoning, provide candidate SQL, optional setup SQL, assumptions, expected performance characteristics, and trade-offs.',
   }
 }

@@ -16,7 +16,7 @@ import {
 } from '../correctness/types'
 
 export const PGLITE_ENGINE_VERSION = '0.6.3'
-export const BENCHMARK_METHODOLOGY_VERSION = 1
+export const BENCHMARK_METHODOLOGY_VERSION = 2
 
 export const BenchmarkExecutionLimitsSchema = z.object({
   queryTimeoutMs: z.number().int().min(100).max(120_000),

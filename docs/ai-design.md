@@ -39,31 +39,21 @@ The API key is held in memory in the current page only. It is not written to:
 - Logs
 - Error messages
 
-The key is cleared when the assistant component unmounts. No application-owned
+The key is held by the mounted assistant and client instance. No application-owned
 key is included in frontend assets.
 
-The assistant sends:
-
-- Baseline SQL
-- Database schema
-- Existing indexes
-- Execution plan
-- Measured benchmark statistics
-- Previous correctness verification results
-
-Raw table contents are not sent by default. The service schema permits explicit
-raw-row approval, but the current UI does not enable it.
-
-The UI displays an external-processing disclosure before requests.
+Each request requires an explicit UI approval. The only experiment context sent
+is baseline SQL and the configured synthetic table/column schema. Default
+expressions, indexes, plans, statistics, result rows, and correctness reports
+are withheld. SQL may contain user-entered literals, so the disclosure asks
+users to review it before approving.
 
 ## CORS and network handling
 
-OpenRouter's public models endpoint and chat completion API are called directly
-from the browser. The application verifies CORS behaviour in browser tests:
-
-- Public model availability requests succeed from the QueryBench origin.
-- A chat completion with a fake key reaches OpenRouter and returns an
-  authentication response rather than a CORS failure.
+The browser calls the models and chat APIs directly. Model discovery occurs
+only on an explicit refresh or optimization request. Automated tests mock
+network responses; live authenticated CORS and provider behavior require a
+user-provided key. No live API request is needed for CI.
 
 The client handles:
 
@@ -102,13 +92,11 @@ The response uses OpenRouter's JSON Schema structured-output mode. Invalid
 structured responses are rejected.
 
 Candidate SQL must be a supported read-only `SELECT`, `WITH ... SELECT`, or
-`TABLE` statement. Destructive setup statements are rejected. Setup SQL can
-contain approved index creation but remains visible to the user.
+`TABLE` statement. Destructive setup statements are rejected. Setup SQL is restricted to a single approved index creation statement and remains visible to the user.
 
 ## Confirmation-gated workflow
 
-1. The assistant gathers schema, indexes, plan, benchmark statistics,
-   correctness results, and baseline SQL.
+1. The user approves the baseline SQL and synthetic schema for transmission.
 2. OpenRouter returns structured proposals.
 3. QueryBench validates the response and candidate SQL.
 4. The user reviews the proposal and explicitly confirms application.
@@ -141,3 +129,5 @@ Tests cover:
 Passing correctness tests is finite evidence, not a mathematical proof of
 equivalence. AI expectations are not measurements. Actual benchmark timing
 and correctness status are always shown separately.
+
+Reference: [OpenRouter structured outputs](https://openrouter.ai/docs/guides/features/structured-outputs) and [free models router](https://openrouter.ai/docs/cookbook/get-started/free-models-router-playground).

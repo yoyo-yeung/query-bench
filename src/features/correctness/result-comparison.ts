@@ -31,7 +31,12 @@ export class ResultComparisonService {
     const candidateRowCount = candidate.rows.length
     const rowCountDifference = baselineRowCount - candidateRowCount
 
-    if (baseline.truncated || candidate.truncated) {
+    const duplicateColumns = [baseline, candidate].some(
+      (result) =>
+        new Set(result.columns.map((column) => column.name)).size !==
+        result.columns.length,
+    )
+    if (baseline.truncated || candidate.truncated || duplicateColumns) {
       return {
         status: 'inconclusive',
         mode: config.mode,
@@ -44,8 +49,9 @@ export class ResultComparisonService {
         missingRows: [],
         unexpectedRows: [],
         differingRows: [],
-        inconclusiveReason:
-          'One or more query results were truncated. A complete result is required.',
+        inconclusiveReason: duplicateColumns
+          ? 'Duplicate column names cannot be compared safely. Use unique SQL aliases.'
+          : 'One or more query results were truncated. A complete result is required.',
       }
     }
 
@@ -70,11 +76,13 @@ export class ResultComparisonService {
         ? compareOrdered(baseline, candidate, config)
         : compareMultiset(baseline, candidate, config)
     const status =
-      comparison.missingRows.length === 0 &&
-      comparison.unexpectedRows.length === 0 &&
-      comparison.differingRows.length === 0
-        ? 'equivalent'
-        : 'different'
+      'inconclusiveReason' in comparison && comparison.inconclusiveReason
+        ? 'inconclusive'
+        : comparison.missingRows.length === 0 &&
+            comparison.unexpectedRows.length === 0 &&
+            comparison.differingRows.length === 0
+          ? 'equivalent'
+          : 'different'
 
     return {
       status,
@@ -195,6 +203,7 @@ function compareMultiset(
   missingRows: RowDifference[]
   unexpectedRows: RowDifference[]
   differingRows: RowDifference[]
+  inconclusiveReason?: string
 } {
   const candidateByKey = new Map<string, number[]>()
   candidate.rows.forEach((row, index) => {
@@ -209,9 +218,7 @@ function compareMultiset(
   baseline.rows.forEach((row, baselineIndex) => {
     const key = rowKey(row, baseline.columns)
     const candidateIndices = candidateByKey.get(key) ?? []
-    const candidateIndex = candidateIndices.find(
-      (index) => !usedCandidate.has(index),
-    )
+    const candidateIndex = candidateIndices.pop()
     if (candidateIndex === undefined) {
       unmatchedBaseline.push(baselineIndex)
     } else {
@@ -223,21 +230,46 @@ function compareMultiset(
     .map((_, index) => index)
     .filter((index) => !usedCandidate.has(index))
 
-  if (config.floatingTolerance > 0) {
-    for (const baselineIndex of [...unmatchedBaseline]) {
-      const candidateIndex = unmatchedCandidate.find(
-        (index) =>
-          compareRows(
-            baseline.rows[baselineIndex],
-            candidate.rows[index],
-            baseline.columns,
-            config,
-          ).length === 0,
-      )
-      if (candidateIndex === undefined) continue
-      usedCandidate.add(candidateIndex)
-      unmatchedBaseline.splice(unmatchedBaseline.indexOf(baselineIndex), 1)
-      unmatchedCandidate.splice(unmatchedCandidate.indexOf(candidateIndex), 1)
+  if (
+    config.floatingTolerance > 0 &&
+    baseline.columns.some((column) => FLOAT_TYPES.has(column.dataTypeId)) &&
+    unmatchedBaseline.length > 0 &&
+    baseline.rows.length === candidate.rows.length
+  ) {
+    // Exact matches can compete with approximate matches. Search all rows
+    // for a one-to-one assignment, with a hard bound on main-thread work.
+    const size = baseline.rows.length
+    if (size > 200) {
+      return {
+        missingRows: [],
+        unexpectedRows: [],
+        differingRows: [],
+        inconclusiveReason:
+          'Approximate multiset matching is limited to 200 rows when exact row matching fails.',
+      }
+    }
+    const edges = baseline.rows.map((row) =>
+      candidate.rows.flatMap((other, index) =>
+        compareRows(row, other, baseline.columns, config).length === 0
+          ? [index]
+          : [],
+      ),
+    )
+    const assigned = new Map<number, number>()
+    const match = (left: number, visited: Set<number>): boolean => {
+      for (const right of edges[left]) {
+        if (visited.has(right)) continue
+        visited.add(right)
+        const previous = assigned.get(right)
+        if (previous === undefined || match(previous, visited)) {
+          assigned.set(right, left)
+          return true
+        }
+      }
+      return false
+    }
+    if (edges.every((_, index) => match(index, new Set()))) {
+      return { missingRows: [], unexpectedRows: [], differingRows: [] }
     }
   }
 
@@ -355,6 +387,7 @@ function compareValues(
   dataTypeId: number,
   floatingTolerance: number,
 ): boolean {
+  if (Object.is(baseline, candidate)) return true
   if (baseline === null || candidate === null) {
     return baseline === candidate
   }
@@ -401,6 +434,7 @@ function parseDecimal(value: unknown): DecimalValue | null {
     if (!Number.isFinite(value)) return null
     return parseDecimal(String(value))
   }
+  if (typeof value === 'bigint') return { coefficient: value, scale: 0 }
   if (typeof value !== 'string') return null
   const match = /^([+-]?)(\d+)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(
     value.trim(),
@@ -446,10 +480,15 @@ function decimalDifference(left: DecimalValue, right: DecimalValue): number {
 }
 
 function normaliseDate(value: unknown): string {
-  if (value instanceof Date) return value.toISOString()
+  if (value instanceof Date) return value.toISOString().replace(/Z$/, '000Z')
   if (typeof value === 'string') {
     const parsed = Date.parse(value)
-    if (Number.isFinite(parsed)) return new Date(parsed).toISOString()
+    if (Number.isFinite(parsed)) {
+      const fraction = /\.(\d+)(?=Z|[+-]\d|$)/.exec(value)?.[1] ?? ''
+      return new Date(parsed)
+        .toISOString()
+        .replace(/Z$/, fraction.slice(3).padEnd(3, '0') + 'Z')
+    }
   }
   return String(value)
 }

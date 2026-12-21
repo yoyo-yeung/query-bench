@@ -100,7 +100,12 @@ export class OpenRouterClient {
   }
 
   async listAvailableModels(signal?: AbortSignal): Promise<OpenRouterModel[]> {
-    const models = await this.fetchModels(signal)
+    const models = await this.fetchModels(
+      AbortSignal.any([
+        AbortSignal.timeout(30_000),
+        ...(signal ? [signal] : []),
+      ]),
+    )
     return models.filter(isCompatibleFreeModel)
   }
 
@@ -132,7 +137,6 @@ export class OpenRouterClient {
   ): Promise<OptimizationResponse> {
     const options = AIRequestOptionsSchema.parse(input)
     if (!this.apiKey) throw new OpenRouterAuthenticationError()
-    await this.validateModel(options.model, signal)
 
     const prompt = buildOptimizationPrompt(context)
     const requestController = new AbortController()
@@ -143,8 +147,12 @@ export class OpenRouterClient {
     }, options.timeoutMs)
     const abort = () => requestController.abort()
     signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) abort()
 
     try {
+      if (requestController.signal.aborted) throw new OpenRouterCancelledError()
+      await this.validateModel(options.model, requestController.signal)
+      if (requestController.signal.aborted) throw new OpenRouterCancelledError()
       const response = await this.fetchWithHandling(
         `${this.baseUrl}/chat/completions`,
         {
@@ -157,6 +165,10 @@ export class OpenRouterClient {
           body: JSON.stringify({
             model: options.model,
             temperature: 0,
+            provider: {
+              require_parameters: true,
+              max_price: { prompt: 0, completion: 0 },
+            },
             response_format: {
               type: 'json_schema',
               json_schema: {
@@ -267,7 +279,7 @@ function isCompatibleFreeModel(model: OpenRouterModel): boolean {
     Number(model.pricing.prompt) === 0 &&
     Number(model.pricing.completion) === 0 &&
     supported.includes('structured_outputs') &&
-    endpoints.includes('/api/v1/chat/completions')
+    (endpoints.length === 0 || endpoints.includes('/api/v1/chat/completions'))
   )
 }
 

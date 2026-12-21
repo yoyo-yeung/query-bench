@@ -201,10 +201,19 @@ export function createDefaultCorrectnessConfig(
         ...datasetConfig,
         cardinality: 1,
       }),
-      createCase('null-values', 'NULL-value dataset', {
-        ...datasetConfig,
-        template: 'inventory',
-      }),
+      datasetConfig.template === 'inventory'
+        ? createCase('null-values', 'NULL-value inventory dataset', {
+            ...datasetConfig,
+            seed: nextSeed(3),
+          })
+        : createCase(
+            'seed-variation',
+            'Additional seed (schema has no nullable columns)',
+            {
+              ...datasetConfig,
+              seed: nextSeed(3),
+            },
+          ),
       createCase('skewed', 'Skewed distribution', {
         ...datasetConfig,
         distribution: 'skewed',

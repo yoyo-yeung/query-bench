@@ -79,6 +79,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
   )
   const [error, setError] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const [datasetBusy, setDatasetBusy] = useState(false)
   const [loadingSchema, setLoadingSchema] = useState(true)
   const [status, setStatus] = useState('Starting browser database…')
 
@@ -123,13 +124,16 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
     setLoadingSchema(true)
     try {
       setSchema(await engine.introspect())
+    } catch (schemaError) {
+      setError(getErrorMessage(schemaError))
+      setSchema([])
     } finally {
       setLoadingSchema(false)
     }
   }
 
   const executeQuery = async () => {
-    if (!hasSql || running) return
+    if (!hasSql || running || datasetBusy || loadingSchema) return
     setRunning(true)
     setError(null)
     setStatus('Executing query…')
@@ -176,6 +180,8 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
       await engine.cancel()
       setError('The query was cancelled. The database worker was restarted.')
       setStatus('Database recovered')
+      setResult(null)
+      await refreshSchema()
     } catch (cancelError) {
       setError(getErrorMessage(cancelError))
       setStatus('Recovery failed')
@@ -283,6 +289,12 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
             </div>
           </div>
           <div className="flex items-center gap-3">
+            <a
+              href="#benchmark-heading"
+              className="text-xs font-medium text-cyan-300 hover:underline"
+            >
+              Benchmarks
+            </a>
             <ThemeToggle />
             <span
               role="status"
@@ -293,7 +305,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
             </span>
             <span
               aria-hidden="true"
-              className="h-2 w-2 rounded-full bg-emerald-400"
+              className={`h-2 w-2 rounded-full ${error ? 'bg-red-400' : running || datasetBusy || loadingSchema ? 'bg-amber-400' : 'bg-emerald-400'}`}
             />
           </div>
         </div>
@@ -352,7 +364,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               <button
                 type="button"
                 onClick={() => void executeQuery()}
-                disabled={!hasSql || running}
+                disabled={!hasSql || running || datasetBusy || loadingSchema}
                 className="rounded-md bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 Run query
@@ -378,7 +390,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               <button
                 type="button"
                 onClick={() => void loadSampleDatabase()}
-                disabled={running}
+                disabled={running || datasetBusy || loadingSchema}
                 className="text-xs text-cyan-300 disabled:opacity-40"
               >
                 Load sample
@@ -386,7 +398,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               <button
                 type="button"
                 onClick={() => void resetDatabase()}
-                disabled={running}
+                disabled={running || datasetBusy || loadingSchema}
                 className="text-xs text-slate-400 disabled:opacity-40"
               >
                 Reset database
@@ -419,23 +431,10 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
         <aside className="border-t border-slate-800 bg-slate-950 lg:border-l lg:border-t-0">
           <DatasetPanel
             engine={engine}
+            disabled={running || loadingSchema}
+            onBusyChange={setDatasetBusy}
             onGenerated={() => void refreshSchema()}
           />
-          <section aria-labelledby="analysis-heading">
-            <h2
-              id="analysis-heading"
-              className="px-4 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-slate-400"
-            >
-              Benchmark analysis
-            </h2>
-            <div className="mx-3 rounded-lg border border-slate-800 bg-slate-900/70 p-4">
-              <p className="text-sm text-slate-300">Analysis workspace ready</p>
-              <p className="mt-2 text-xs leading-5 text-slate-500">
-                Benchmark comparisons and execution-plan visualization will
-                occupy this area.
-              </p>
-            </div>
-          </section>
           <section
             aria-labelledby="saved-heading"
             className="mt-6 border-t border-slate-800"

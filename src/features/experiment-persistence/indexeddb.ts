@@ -42,26 +42,33 @@ export async function saveExperiment(
 ): Promise<void> {
   const parsed = SavedExperimentSchema.parse(experiment)
   const database = await openDatabase()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).put(parsed)
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () =>
-      reject(new Error('Could not save the experiment in browser storage.'))
-  })
-  database.close()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readwrite')
+      transaction.objectStore(STORE_NAME).put(parsed)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = transaction.onerror = () =>
+        reject(new Error('Could not save the experiment in browser storage.'))
+    })
+  } finally {
+    database.close()
+  }
 }
 
 export async function listExperiments(): Promise<SavedExperiment[]> {
   const database = await openDatabase()
-  const experiments = await new Promise<unknown[]>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readonly')
-    const request = transaction.objectStore(STORE_NAME).getAll()
-    request.onerror = () =>
-      reject(new Error('Could not read saved experiments.'))
-    request.onsuccess = () => resolve(request.result)
-  })
-  database.close()
+  let experiments: unknown[]
+  try {
+    experiments = await new Promise<unknown[]>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readonly')
+      const request = transaction.objectStore(STORE_NAME).getAll()
+      request.onerror = () =>
+        reject(new Error('Could not read saved experiments.'))
+      request.onsuccess = () => resolve(request.result)
+    })
+  } finally {
+    database.close()
+  }
 
   return experiments
     .map((experiment) => SavedExperimentSchema.safeParse(experiment))
@@ -72,12 +79,15 @@ export async function listExperiments(): Promise<SavedExperiment[]> {
 
 export async function deleteExperiment(id: string): Promise<void> {
   const database = await openDatabase()
-  await new Promise<void>((resolve, reject) => {
-    const transaction = database.transaction(STORE_NAME, 'readwrite')
-    transaction.objectStore(STORE_NAME).delete(id)
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = () =>
-      reject(new Error('Could not delete the saved experiment.'))
-  })
-  database.close()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(STORE_NAME, 'readwrite')
+      transaction.objectStore(STORE_NAME).delete(id)
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = transaction.onerror = () =>
+        reject(new Error('Could not delete the saved experiment.'))
+    })
+  } finally {
+    database.close()
+  }
 }

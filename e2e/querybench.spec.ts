@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import { BenchmarkRunSchema } from '../src/features/benchmarking/types'
 
 async function openApp(page: Page): Promise<void> {
   await page.goto('/query-bench/')
@@ -54,6 +56,7 @@ test('loads the application and actual PGlite production assets', async ({
   await openApp(page)
 
   await expect(page.getByRole('heading', { name: 'QueryBench' })).toBeVisible()
+  expect(requests.some((url) => url.includes('openrouter.ai'))).toBe(false)
   await expect(page.getByText('PostgreSQL browser laboratory')).toBeVisible()
   await expect
     .poll(() =>
@@ -112,10 +115,33 @@ test('executes SQL against PGlite', async ({ page }) => {
 
 test('runs a benchmark', async ({ page }) => {
   await openApp(page)
-  await runBenchmark(page, { correctness: false, measuredIterations: 1 })
+  await runBenchmark(page, { correctness: true, measuredIterations: 3 })
 
-  await expect(page.getByText('5/5 valid')).not.toBeVisible()
-  await expect(page.getByText(/1\/1 valid/).first()).toBeVisible()
+  await expect(page.getByText(/3\/3 valid/).first()).toBeVisible()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
+  const download = await downloadPromise
+  const run = BenchmarkRunSchema.parse(
+    JSON.parse(await readFile(await download.path(), 'utf8')),
+  )
+  expect(run.correctness.status).toBe('passed')
+  expect(run.correctness.passedCount).toBe(8)
+  expect(run.failures).toHaveLength(0)
+  expect(run.summary.baseline.validCount).toBe(3)
+  expect(run.summary.candidate.validCount).toBe(3)
+  console.log(
+    'Measured browser benchmark:',
+    JSON.stringify({
+      baseline: run.summary.baseline,
+      candidate: run.summary.candidate,
+      speedup: run.summary.speedupRatio,
+      percentageChange: run.summary.percentageChange,
+      correctness: run.correctness.status,
+      verifiedImprovement: run.summary.candidateVerifiedImprovement,
+      datasetFingerprint: run.config.datasetFingerprint,
+      environment: run.environment,
+    }),
+  )
   await expect(page.getByText('Verified improvement')).toBeVisible()
   await page.screenshot({
     path: 'docs/screenshots/querybench-benchmark.png',
@@ -208,7 +234,55 @@ test('handles unavailable AI services', async ({ page }) => {
 
   await openApp(page)
 
+  await page.getByRole('button', { name: 'Refresh free models' }).click()
   await expect(
     page.getByText('OpenRouter request failed with HTTP 503.'),
   ).toBeVisible()
+})
+
+test('runs the join aggregation showcase with one click', async ({ page }) => {
+  await openApp(page)
+  await page
+    .getByRole('button', { name: 'Join aggregation comparison', exact: true })
+    .click()
+  await expect(page.getByText('Benchmark complete').first()).toBeVisible({
+    timeout: 180_000,
+  })
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export JSON', exact: true }).click()
+  const download = await downloadPromise
+  const run = BenchmarkRunSchema.parse(
+    JSON.parse(await readFile(await download.path(), 'utf8')),
+  )
+  expect(run.config.name).toBe('Join aggregation comparison')
+  expect(run.correctness.passedCount).toBe(8)
+  expect(run.correctness.status).toBe('passed')
+  expect(run.summary.baseline.validCount).toBe(5)
+  expect(run.summary.candidate.validCount).toBe(5)
+  expect(run.failures).toHaveLength(0)
+})
+
+test('generates and imports a synthetic JSON dataset in the production workspace', async ({
+  page,
+}) => {
+  await openApp(page)
+  const dataset = page.getByRole('region', { name: 'Dataset generation' })
+  await dataset.getByRole('button', { name: '100', exact: true }).click()
+  await dataset.getByRole('button', { name: 'Generate', exact: true }).click()
+  await expect(dataset.getByText('Generated 1320 rows')).toBeVisible({
+    timeout: 60_000,
+  })
+
+  const downloadPromise = page.waitForEvent('download')
+  await dataset.getByRole('button', { name: 'Export generated JSON' }).click()
+  const download = await downloadPromise
+  await dataset.getByLabel('Import file').setInputFiles({
+    name: download.suggestedFilename(),
+    mimeType: 'application/json',
+    buffer: await readFile(await download.path()),
+  })
+  await expect(dataset.getByText('Dataset imported')).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(page.getByText('4 tables')).toBeVisible()
 })

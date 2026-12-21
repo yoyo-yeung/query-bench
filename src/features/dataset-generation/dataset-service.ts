@@ -75,6 +75,7 @@ export class DatasetService {
 
     try {
       await this.database.reset()
+      throwIfAborted(options.signal)
       options.onProgress?.({
         phase: 'schema',
         generatedRows,
@@ -289,6 +290,24 @@ export class DatasetService {
     }
 
     const template = DATASET_TEMPLATES[config.template]
+    const expectedCounts = getDatasetRowCounts(config)
+    for (const table of template.tables) {
+      const rows = dataset.tables[table.name]
+      if (!Array.isArray(rows) || rows.length !== expectedCounts[table.name]) {
+        throw new DatasetGenerationError(
+          `Imported table "${table.name}" does not match the configured row count.`,
+        )
+      }
+      for (const row of rows) {
+        for (const column of table.columns) {
+          if (!SqlParameterSchema.safeParse(row[column.name]).success) {
+            throw new DatasetGenerationError(
+              `Invalid imported value for ${table.name}.${column.name}.`,
+            )
+          }
+        }
+      }
+    }
     const rowCounts: DatasetRowCounts = {}
     const start = performance.now()
     await this.database.reset()
@@ -360,6 +379,16 @@ export class DatasetService {
       )
     }
 
+    if (rows.some((row) => row.length !== columns.length)) {
+      throw new DatasetGenerationError(
+        'Every CSV row must have the same number of fields as the header.',
+      )
+    }
+    if (rows.length > getDatasetRowCounts(config)[tableName]) {
+      throw new DatasetGenerationError(
+        'CSV row count exceeds the configured dataset size.',
+      )
+    }
     const start = performance.now()
     await this.database.reset()
     await this.database.execute(createTableSql(table), {
@@ -369,7 +398,10 @@ export class DatasetService {
     const datasetRows = rows.map((values) => {
       const row: DatasetRow = {}
       columns.forEach((column, index) => {
-        row[column] = values[index] ?? ''
+        row[column] =
+          values[index] === '' && table.columns[index].nullable
+            ? null
+            : values[index]
       })
       return row
     })
@@ -487,6 +519,10 @@ function parseCsvRows(csv: string): string[][] {
     }
   }
 
+  if (quoted)
+    throw new DatasetGenerationError(
+      'The CSV contains an unterminated quoted field.',
+    )
   if (value.length > 0 || row.length > 0) {
     row.push(value.replace(/\r$/, ''))
     rows.push(row)

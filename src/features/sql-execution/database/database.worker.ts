@@ -8,6 +8,7 @@ type WorkerScope = {
 
 const workerScope = globalThis as unknown as WorkerScope
 const engine = new PGliteEngine()
+let queue = Promise.resolve()
 
 function getError(
   error: unknown,
@@ -56,7 +57,7 @@ workerScope.onmessage = (event) => {
   }
 
   const request = parsed.data
-  void (async () => {
+  queue = queue.then(async () => {
     try {
       switch (request.type) {
         case 'init':
@@ -74,6 +75,8 @@ workerScope.onmessage = (event) => {
               request.sql,
               request.params,
               request.maxRows,
+              request.readOnly,
+              request.preserveJson,
             ),
           })
           break
@@ -106,5 +109,5 @@ workerScope.onmessage = (event) => {
         error: getError(error),
       })
     }
-  })()
+  })
 }
