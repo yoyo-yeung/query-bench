@@ -6,9 +6,17 @@ type SqlEditorProps = {
   value: string
   onChange(value: string): void
   onRun(): void
+  theme?: 'vs' | 'vs-dark'
+  ariaLabel?: string
 }
 
-export function SqlEditor({ value, onChange, onRun }: SqlEditorProps) {
+export function SqlEditor({
+  value,
+  onChange,
+  onRun,
+  theme = 'vs-dark',
+  ariaLabel = 'SQL editor',
+}: SqlEditorProps) {
   const runRef = useRef(onRun)
 
   useEffect(() => {
@@ -28,13 +36,14 @@ export function SqlEditor({ value, onChange, onRun }: SqlEditorProps) {
     <Editor
       height="100%"
       language="sql"
-      theme="vs-dark"
+      theme={theme}
       value={value}
       onChange={(nextValue) => onChange(nextValue ?? '')}
       onMount={handleMount}
       options={
         {
           automaticLayout: true,
+          ariaLabel,
           minimap: { enabled: false },
           fontFamily:
             "'SFMono-Regular', Consolas, 'Liberation Mono', monospace",

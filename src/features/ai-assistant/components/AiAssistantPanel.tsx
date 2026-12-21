@@ -143,7 +143,13 @@ export function AiAssistantPanel({
             OpenRouter · user-provided key · in-memory only
           </p>
         </div>
-        <span className="text-[11px] text-slate-500">{status}</span>
+        <span
+          role="status"
+          aria-live="polite"
+          className="text-[11px] text-slate-500"
+        >
+          {status}
+        </span>
       </div>
 
       <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">

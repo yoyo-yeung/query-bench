@@ -12,6 +12,7 @@ import { SqlEditor } from '../../sql-execution/components/SqlEditor'
 import { DatasetService } from '../../dataset-generation/dataset-service'
 import { ExecutionPlanComparison } from '../../execution-plans/components/ExecutionPlanVisualization'
 import { AiAssistantPanel } from '../../ai-assistant/components/AiAssistantPanel'
+import { useTheme } from '../../../app/theme-context'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
 import type { DatasetConfig } from '../../dataset-generation/types'
 import {
@@ -121,6 +122,7 @@ function safeJson(value: unknown): string {
 }
 
 export function BenchmarkPanel() {
+  const { theme } = useTheme()
   const [baselineDatabase] = useState(() => new DatabaseEngine())
   const [candidateDatabase] = useState(() => new DatabaseEngine())
   const [service] = useState(
@@ -282,7 +284,13 @@ export function BenchmarkPanel() {
             separately
           </p>
         </div>
-        <span className="text-xs text-slate-500">{status}</span>
+        <span
+          role="status"
+          aria-live="polite"
+          className="text-xs text-slate-500"
+        >
+          {status}
+        </span>
       </div>
 
       <div className="mt-4 grid gap-3 md:grid-cols-2">
@@ -590,6 +598,8 @@ export function BenchmarkPanel() {
                 setConfig((current) => ({ ...current, baselineSql: sql }))
               }
               onRun={() => {}}
+              theme={theme === 'dark' ? 'vs-dark' : 'vs'}
+              ariaLabel="Baseline SQL"
             />
           </div>
           <label className="mt-2 block text-xs text-slate-400">
@@ -618,6 +628,8 @@ export function BenchmarkPanel() {
                 setConfig((current) => ({ ...current, candidateSql: sql }))
               }
               onRun={() => {}}
+              theme={theme === 'dark' ? 'vs-dark' : 'vs'}
+              ariaLabel="Candidate SQL"
             />
           </div>
           <label className="mt-2 block text-xs text-slate-400">

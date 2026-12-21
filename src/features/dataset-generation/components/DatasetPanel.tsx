@@ -215,7 +215,13 @@ export function DatasetPanel({ engine, onGenerated }: DatasetPanelProps) {
         >
           Dataset generation
         </h2>
-        <span className="text-[11px] text-slate-500">{status}</span>
+        <span
+          role="status"
+          aria-live="polite"
+          className="text-[11px] text-slate-500"
+        >
+          {status}
+        </span>
       </div>
 
       <div className="space-y-3 px-3 pb-4">

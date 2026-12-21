@@ -1,184 +1,245 @@
 # QueryBench
 
-QueryBench is a browser-based PostgreSQL performance experimentation and
-benchmarking laboratory. It is designed for developers who want to generate
-datasets, execute SQL, compare query performance, investigate execution plans,
-and verify that optimizations preserve query results.
+QueryBench is a browser-based PostgreSQL performance experimentation
+laboratory for software engineers. It generates reproducible datasets,
+executes real SQL in PGlite, compares query variants, verifies result
+equivalence, and visualizes PostgreSQL execution plans.
 
-QueryBench includes a browser PostgreSQL engine, interactive SQL workspace,
-configurable synthetic dataset generation, and controlled SQL performance
-benchmarking. Execution-plan visualization remains planned.
+The application is entirely client-side and deploys as static assets to
+GitHub Pages.
 
-## Principles
+## Live demo and release status
 
-- Entirely client-side
-- Static GitHub Pages deployment
-- No backend, serverless function, hosted database, account, or API key required
-- Browser-local databases and experiment data
-- Web Worker execution for expensive database operations
-- PGlite PostgreSQL queries with configurable timeout and result limits
-- IndexedDB persistence for saved SQL experiments
-- Deterministic synthetic datasets with seeded generation
-- Controlled baseline/candidate SQL benchmarking
-- Automated query correctness verification
-- Optional OpenRouter SQL optimisation assistant
-- PostgreSQL execution plan parsing, comparison, and visualization
-- Deterministic, reproducible behavior
-- Real benchmark measurements only
+- **Live demo:** not yet verified in this release pass.
+- **GitHub Pages workflow:** configured for repository subpath deployment.
+- **Deployment verification:** [manual steps](docs/deployment.md).
+- **Licence:** pending repository-owner confirmation; no licence file is added
+  until the choice is confirmed.
+
+## Actual application screenshots
+
+![QueryBench SQL workspace](docs/screenshots/querybench-workspace.png)
+
+![QueryBench benchmark and correctness report](docs/screenshots/querybench-benchmark.png)
+
+Screenshots are captured from the production build with Playwright.
+
+## Core features
+
+- Real PostgreSQL-compatible query execution with PGlite in a Web Worker.
+- Monaco SQL editor, schema explorer, query history, result table, duration,
+  errors, formatting, sample database, and reset.
+- Seeded synthetic datasets for E-commerce, Inventory, and Event analytics.
+- Batched worker generation, cancellation, progress, presets, preview,
+  IndexedDB configuration storage, and JSON/CSV import/export.
+- Controlled baseline/candidate benchmarks with independent database states,
+  warm-ups, alternating execution order, setup separation, raw measurements,
+  and failure recording.
+- Duplicate-aware correctness verification across original, empty, small,
+  duplicate-value, NULL-value, skewed, and multiple-seed datasets.
+- Interactive React Flow execution-plan trees, side-by-side plan comparison,
+  raw JSON, node details, and deterministic rule-based findings.
+- Optional OpenRouter optimisation proposals with structured output,
+  user confirmation, free-model validation, and no raw-table-content transfer
+  by default.
+
+## Database experiment examples
+
+QueryBench supports experiments such as:
+
+- Index versus no index.
+- Single-column versus composite indexes.
+- Alternative JOIN formulations.
+- Offset versus keyset pagination.
+- Alternative aggregation queries.
+- Different synthetic dataset sizes and distributions.
+- Baseline/candidate setup SQL with isolated database states.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI[React workspace] --> DB[DatabaseEngine]
+  DB --> W[Database Web Worker]
+  W --> PG[PGlite PostgreSQL]
+  DATA[DatasetService] --> DW[Dataset Worker]
+  DW --> DATA
+  DATA --> DB
+  BENCH[BenchmarkService] --> DB
+  BENCH --> CORR[CorrectnessVerificationService]
+  BENCH --> PLAN[ExecutionPlanService]
+  PLAN --> PG
+  CORR --> DB
+  AI[AiAssistantPanel] --> OR[OpenRouter API]
+  UI --> IDB[(IndexedDB)]
+```
+
+The application is organized by feature boundary:
+
+- `src/features/sql-execution`: PGlite worker, protocol, database lifecycle.
+- `src/features/dataset-generation`: templates, seeded worker generation,
+  persistence, import/export.
+- `src/features/benchmarking`: benchmark orchestration, statistics,
+  persistence, UI.
+- `src/features/correctness`: result comparison and controlled verification.
+- `src/features/execution-plans`: plan parsing, comparison, findings,
+  visualization.
+- `src/features/ai-assistant`: optional OpenRouter client and confirmation
+  workflow.
+
+## Browser-only deployment
+
+QueryBench uses static Vite assets only. It has no backend, serverless function,
+hosted database, authentication, account system, or Docker requirement.
+
+PGlite and Monaco/React Flow workers are bundled as static assets. GitHub Pages
+serves the application under `/query-bench/`. The build does not require
+cross-origin isolation or custom response headers.
 
 ## Technology
 
-- React and TypeScript
+- React 19 and strict TypeScript
 - Vite and Tailwind CSS
-- PGlite
+- PGlite PostgreSQL
+- Web Workers
 - Zustand
 - IndexedDB
 - Zod
 - Monaco Editor
+- React Flow
 - Recharts
 - Vitest and Testing Library
+- Playwright
 - ESLint and Prettier
+- GitHub Actions and GitHub Pages
 
-## Getting started
+## Benchmark methodology
 
-Requirements: Node.js 20.19 or newer and npm.
+The benchmark engine:
+
+1. Restores equivalent synthetic datasets in independent database workers.
+2. Applies baseline/candidate setup SQL separately.
+3. Runs configurable warm-ups.
+4. Runs measured iterations, alternating execution order where enabled.
+5. Records engine-reported duration and client elapsed time.
+6. Keeps dataset generation and setup durations separate.
+7. Records failures rather than silently excluding them.
+8. Calculates minimum, maximum, mean, median, sample standard deviation, P95,
+   speedup ratio, and percentage change.
+
+See [benchmark methodology](docs/benchmark-methodology.md).
+
+### Actual measured example
+
+The following values were observed in a local Chromium/PGlite browser run:
+
+| Baseline mean | Candidate mean | Speedup | Percentage change | Correctness               | Verified improvement |
+| ------------- | -------------- | ------- | ----------------- | ------------------------- | -------------------- |
+| 0.540 ms      | 0.800 ms       | 0.675x  | +48.15%           | Passed 8 controlled cases | No                   |
+
+This is a browser/WASM timing example, not a production PostgreSQL benchmark.
+Hardware, browser scheduling, WASM compilation, worker communication, memory
+pressure, and CPU contention can change the result.
+
+## Correctness verification
+
+Correctness verification uses:
+
+- Ordered comparison.
+- Duplicate-aware order-independent multiset comparison.
+- Column compatibility checks.
+- Exact numeric parsing.
+- Date/timestamp normalization.
+- Configurable absolute floating-point tolerance.
+- NULL handling and row-count reporting.
+
+Truncated result previews are inconclusive. Passing a finite test set does not
+prove mathematical equivalence for every possible database.
+
+See [correctness verification](docs/correctness-verification.md).
+
+## Optional AI workflow
+
+OpenRouter integration is optional and disabled without a user-provided key.
+The assistant:
+
+1. Sends schema, indexes, plan, benchmark statistics, correctness results,
+   and baseline SQL.
+2. Requests structured proposals from `openrouter/free` or another compatible
+   free model.
+3. Validates model output with Zod.
+4. Presents proposals for explicit user confirmation.
+5. Applies candidate SQL/setup only after confirmation.
+6. Requires a separate correctness and performance benchmark run.
+
+Raw table contents are not sent by default. API keys remain in memory and are
+never persisted or exported.
+
+See [AI design](docs/ai-design.md).
+
+## Installation and development
+
+Requirements:
+
+- Node.js 20.19 or newer.
+- npm.
+- Chromium for Playwright end-to-end tests.
 
 ```sh
-npm install
+npm ci
 npm run dev
 ```
 
 The development server prints the local URL. The production build is written to
 `dist`.
 
-## SQL workspace
-
-The workspace runs PostgreSQL inside a dedicated Web Worker using PGlite. It
-includes:
-
-- Monaco SQL editor with PostgreSQL formatting
-- Database schema explorer with table and column details
-- Query execution, duration, result table, and useful SQL errors
-- Query history and saved experiments in IndexedDB
-- Sample database loading and database reset
-- Query cancellation with worker termination and database recovery
-
-Database operations run in a worker, so the main UI thread remains responsive.
-The database is temporary and in-memory. It is reset when the page reloads
-unless a SQL experiment is saved in browser storage.
-
-## Dataset generation
-
-The dataset panel can generate reproducible relational data for:
-
-- E-commerce: customers, products, orders, and order items
-- Inventory: products, warehouses, suppliers, and stock movements
-- Event analytics: users, sessions, and events
-
-Each template includes PostgreSQL DDL, primary and foreign keys, row-count
-rules, timestamp ranges, cardinality controls, uniform/skewed distributions,
-and benchmark scenarios. Generation runs in a dedicated worker and loads data
-to PGlite in batches. Generation can be cancelled and reports progress.
-
-Configurations can be saved to IndexedDB and regenerated from the saved
-configuration. Full datasets can be exported as JSON or individual tables as
-CSV. JSON and CSV files can be imported back into the experimental database.
-
-See [Dataset templates and methodology](docs/datasets.md) for schema and
-generation details.
-
-## SQL benchmarking
-
-The benchmark workspace compares a baseline SQL query with a candidate query
-using independent PGlite database workers. It:
-
-- Restores the selected synthetic dataset before each variant
-- Applies baseline and candidate setup SQL separately
-- Runs configurable warm-up iterations
-- Alternates measured execution order where enabled
-- Records engine-reported duration and client elapsed time
-- Keeps setup and dataset preparation time out of query measurements
-- Records failures and result mismatches
-- Calculates minimum, maximum, mean, median, sample standard deviation, P95,
-  speedup ratio, and percentage change
-- Saves configurations and raw results to IndexedDB
-- Exports JSON and CSV
-
-See [Benchmark methodology](docs/benchmark-methodology.md) for experimental
-design, known limitations, and interpretation guidance.
-
-## Correctness verification
-
-Benchmarks can verify baseline/candidate results across original, empty,
-small, duplicate-value, NULL-value, skewed, and multiple-seed datasets.
-
-Ordered and duplicate-aware multiset comparison modes are supported.
-Column compatibility, exact numeric precision, date/timestamp normalization,
-NULL handling, and configurable floating-point tolerance are included.
-
-Only supported read-only statements are compared automatically. Known
-nondeterministic operations are excluded. Truncated results are reported as
-inconclusive.
-
-See [Correctness verification](docs/correctness-verification.md) for
-normalization, tolerance, safety, limitations, and reporting details.
-
-## Optional AI assistant
-
-QueryBench can optionally use OpenRouter's OpenAI-compatible chat completion
-API. The default model is `openrouter/free`, and compatible free models are
-selected from the current public model list. Users provide their own API key
-in memory; no application-owned key is bundled.
-
-The assistant receives schema, indexes, plan, benchmark statistics,
-correctness results, and baseline SQL. Raw table contents are not sent by
-default. Model output is validated, and candidate SQL is not applied without
-user confirmation. Correctness and performance tests still determine the
-actual outcome.
-
-See [AI design](docs/ai-design.md) for privacy, CORS, model validation,
-prompt-injection defenses, and evaluation workflow.
-
-## Execution plan analysis
-
-The benchmark workspace captures PostgreSQL `EXPLAIN (FORMAT JSON)` plans and,
-when explicitly approved, `EXPLAIN (ANALYZE, FORMAT JSON)` plans. PGlite
-support is verified against the embedded PostgreSQL version.
-
-Plans are rendered as interactive browser-only trees with zoom, pan,
-expand/collapse, node details, estimated-versus-actual statistics, raw JSON,
-and side-by-side comparison. Rule-based findings identify sequential scans,
-index access, estimate differences, sorts, nested loops, high costs, and plan
-changes without claiming that any operation is inherently inefficient.
-
-`EXPLAIN ANALYZE` executes SQL. Destructive statements are blocked unless
-explicit destructive-analysis approval is selected.
-
-## Commands
+## Testing
 
 ```sh
-npm run dev          # start Vite
-npm run build        # type-check and build static assets
-npm run typecheck    # run strict TypeScript checks
-npm run lint         # run ESLint
-npm run format       # check Prettier formatting
-npm run format:fix   # format files
-npm run test         # run Vitest once
-npm run test:watch   # run Vitest in watch mode
-npm run preview      # preview the production build
+npm run lint
+npm run typecheck
+npm run test
+npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
 
-## Deployment
+Playwright tests run against the production build under `/query-bench/`.
+They cover real PGlite assets, sample database creation, SQL execution,
+benchmarking, plan comparison, incorrect result detection, saved experiment
+restoration, cancellation, report export, and unavailable AI services.
 
-The Vite base path is configured for a GitHub Pages project site at
-`/query-bench/`. The included workflow builds the app and deploys `dist` to
-GitHub Pages.
+## Privacy and security
 
-If the repository has a different name, update `base` in `vite.config.ts`.
+- Database contents and SQL stay in browser storage and Web Workers.
+- Core functionality requires no API key.
+- OpenRouter credentials are supplied by the user and stored only in memory.
+- No credentials are included in frontend assets, logs, exports, or saved
+  experiments.
+- AI model output and imported SQL are treated as untrusted.
+- Candidate SQL is restricted to supported read-only statements.
+- The assistant cannot execute tools or JavaScript.
 
-The PGlite worker and Monaco editor workers are bundled as static assets. The
-application does not require cross-origin isolation or special hosting headers;
-GitHub Pages can serve the production build under its repository subpath.
+## Browser and hardware limitations
+
+- PGlite runs PostgreSQL in WebAssembly in the browser.
+- Browser scheduling, CPU, memory, WASM compilation, worker communication,
+  and garbage collection affect timing.
+- QueryBench does not claim cold-cache or warm-cache behavior.
+- Browser timings are not representative of production PostgreSQL workloads.
+- A finite correctness suite cannot prove equivalence for every possible
+  database.
+- IndexedDB availability and browser storage quotas vary.
+- Large datasets require explicit confirmation and may strain mobile browsers.
+
+## Future improvements
+
+- Additional dataset templates and data distributions.
+- Larger, configurable benchmark matrices.
+- Richer plan comparison and execution-plan deltas.
+- Result import/export for correctness reports.
+- Optional persisted AI preferences without credentials.
+- Additional browser and hardware reproducibility metadata.
 
 ## Documentation
 
@@ -186,7 +247,8 @@ GitHub Pages can serve the production build under its repository subpath.
 - [Dataset templates](docs/datasets.md)
 - [Benchmark methodology](docs/benchmark-methodology.md)
 - [Correctness verification](docs/correctness-verification.md)
-- [AI design](docs/ai-design.md)
 - [Execution plan analysis](docs/execution-plan-analysis.md)
+- [AI design](docs/ai-design.md)
+- [GitHub Pages deployment](docs/deployment.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)

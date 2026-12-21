@@ -16,6 +16,8 @@ import { SchemaExplorer } from './SchemaExplorer'
 import { SqlEditor } from './SqlEditor'
 import { DatasetPanel } from '../../dataset-generation/components/DatasetPanel'
 import { BenchmarkPanel } from '../../benchmarking/components/BenchmarkPanel'
+import { ThemeToggle } from '../../../app/theme'
+import { useTheme } from '../../../app/theme-context'
 
 type QueryHistoryEntry = {
   sql: string
@@ -66,6 +68,7 @@ function getErrorMessage(error: unknown): string {
 }
 
 export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
+  const { theme } = useTheme()
   const [engine] = useState(() => engineProp ?? new DatabaseEngine())
   const [sql, setSql] = useState(INITIAL_SQL)
   const [schema, setSchema] = useState<DatabaseSchema>([])
@@ -280,15 +283,26 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-slate-500 sm:inline">
+            <ThemeToggle />
+            <span
+              role="status"
+              aria-live="polite"
+              className="hidden text-xs text-slate-500 sm:inline"
+            >
               {status}
             </span>
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+            <span
+              aria-hidden="true"
+              className="h-2 w-2 rounded-full bg-emerald-400"
+            />
           </div>
         </div>
       </header>
 
-      <main className="grid min-h-[calc(100vh-3.5rem)] lg:grid-cols-[280px_minmax(0,1fr)_280px]">
+      <main
+        aria-busy={running}
+        className="grid min-h-[calc(100vh-3.5rem)] lg:grid-cols-[280px_minmax(0,1fr)_280px]"
+      >
         <aside className="border-b border-slate-800 bg-slate-950 lg:border-b-0 lg:border-r">
           <SchemaExplorer schema={schema} loading={loadingSchema} />
           <section
@@ -392,6 +406,8 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               value={sql}
               onChange={setSql}
               onRun={() => void executeQuery()}
+              theme={theme === 'dark' ? 'vs-dark' : 'vs'}
+              ariaLabel="SQL editor"
             />
           </div>
           <div className="min-h-64 flex-1">

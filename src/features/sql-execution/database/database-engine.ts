@@ -83,6 +83,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
   private recoveryPromise: Promise<void> | null = null
   private readonly pending = new Map<string, PendingRequest>()
   private requestCounter = 0
+  private initializationPromise: Promise<void> | null = null
   private readonly workerFactory: WorkerFactory
   private readonly defaultTimeoutMs: number
   private readonly defaultMaxRows: number
@@ -103,8 +104,21 @@ export class DatabaseEngine implements DatabaseEngineApi {
 
   async initialize(): Promise<void> {
     if (this.initialized) return
-    await this.sendRequest({ type: 'init' })
-    this.initialized = true
+    if (this.initializationPromise) return this.initializationPromise
+
+    const initializationPromise = this.sendRequest({ type: 'init' }).then(
+      () => {
+        this.initialized = true
+      },
+    )
+    this.initializationPromise = initializationPromise
+    try {
+      await initializationPromise
+    } finally {
+      if (this.initializationPromise === initializationPromise) {
+        this.initializationPromise = null
+      }
+    }
   }
 
   async execute(
@@ -175,9 +189,9 @@ export class DatabaseEngine implements DatabaseEngineApi {
           : []
 
     for (const id of pendingIds) {
-      this.pending
-        .get(id)
-        ?.reject(new DatabaseEngineError('The query was cancelled.'))
+      const pending = this.pending.get(id)
+      if (pending?.timeout) clearTimeout(pending.timeout)
+      pending?.reject(new DatabaseEngineError('The query was cancelled.'))
       this.pending.delete(id)
     }
 
@@ -187,11 +201,13 @@ export class DatabaseEngine implements DatabaseEngineApi {
   dispose(): void {
     this.terminateWorker()
     for (const pending of this.pending.values()) {
+      if (pending.timeout) clearTimeout(pending.timeout)
       pending.reject(
         new DatabaseEngineError('The database engine was disposed.'),
       )
     }
     this.pending.clear()
+    this.initializationPromise = null
   }
 
   private async sendRequest(
@@ -200,8 +216,9 @@ export class DatabaseEngine implements DatabaseEngineApi {
   ): Promise<WorkerResponse> {
     const requestId = this.createRequestId()
     const worker = this.ensureWorker()
+    let pendingRequest: PendingRequest | null = null
     const response = new Promise<WorkerResponse>((resolve, reject) => {
-      const pendingRequest: PendingRequest = {
+      pendingRequest = {
         resolve,
         reject,
         timeout: null,
@@ -219,7 +236,17 @@ export class DatabaseEngine implements DatabaseEngineApi {
       }
     })
 
-    worker.postMessage({ ...request, requestId })
+    try {
+      worker.postMessage({ ...request, requestId })
+    } catch (error) {
+      if (pendingRequest?.timeout) clearTimeout(pendingRequest.timeout)
+      this.pending.delete(requestId)
+      pendingRequest?.reject(
+        error instanceof Error
+          ? error
+          : new DatabaseEngineError('The database worker rejected a request.'),
+      )
+    }
     return response
   }
 
@@ -254,6 +281,12 @@ export class DatabaseEngine implements DatabaseEngineApi {
           'The database worker returned an invalid response.',
         ),
       )
+      void this.recover().catch((recoveryError: unknown) => {
+        console.error(
+          'Database recovery failed after invalid worker response.',
+          recoveryError,
+        )
+      })
       return
     }
 
@@ -289,6 +322,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
     if (this.recoveryPromise) return this.recoveryPromise
 
     this.recoveryPromise = (async () => {
+      this.initializationPromise = null
       this.terminateWorker()
       await this.initialize()
     })().finally(() => {

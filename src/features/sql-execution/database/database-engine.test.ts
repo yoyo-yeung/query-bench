@@ -62,6 +62,12 @@ class FakeWorker implements WorkerLike {
           requestId: request.requestId,
           schema: [],
         }
+      case 'introspect-indexes':
+        return {
+          type: 'index-introspection-result',
+          requestId: request.requestId,
+          indexes: [],
+        }
       case 'query':
         return {
           type: 'query-result',
@@ -80,6 +86,11 @@ class FakeWorker implements WorkerLike {
 
   private emit(response: WorkerResponse): void {
     const event = { data: response } as MessageEvent<unknown>
+    for (const listener of this.messageListeners) listener(event)
+  }
+
+  emitRaw(data: unknown): void {
+    const event = { data } as MessageEvent<unknown>
     for (const listener of this.messageListeners) listener(event)
   }
 }
@@ -109,6 +120,35 @@ describe('DatabaseEngine', () => {
       'init',
       'query',
     ])
+    engine.dispose()
+  })
+
+  it('coalesces concurrent initialization requests', async () => {
+    const { factory, workers } = createWorkerFactory()
+    const engine = new DatabaseEngine(factory)
+
+    await Promise.all([engine.initialize(), engine.initialize()])
+
+    expect(
+      workers[0].posted.filter((request) => request.type === 'init'),
+    ).toHaveLength(1)
+    engine.dispose()
+  })
+
+  it('recovers from invalid worker responses', async () => {
+    const { factory, workers } = createWorkerFactory(true)
+    const engine = new DatabaseEngine(factory)
+    const execution = engine.execute('SELECT 42')
+
+    await vi.waitFor(() =>
+      expect(
+        workers[0].posted.some((request) => request.type === 'query'),
+      ).toBe(true),
+    )
+    workers[0].emitRaw({ invalid: true })
+
+    await expect(execution).rejects.toThrow(/invalid response/)
+    await vi.waitFor(() => expect(workers).toHaveLength(2))
     engine.dispose()
   })
 

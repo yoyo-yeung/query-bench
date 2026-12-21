@@ -42,5 +42,6 @@
 - Add focused tests for behavior introduced by a change.
 - Run `npm run typecheck`, `npm run lint`, `npm run test`, and `npm run build`
   before completing changes.
+- Run `npm run test:e2e` after production build changes.
 - Do not claim benchmark behavior works until it is exercised with real,
   reproducible measurements.
