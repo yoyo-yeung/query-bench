@@ -25,6 +25,11 @@ describe('PGliteEngine', () => {
       ['Ada'],
       100,
     )
+    await engine.execute(
+      'CREATE INDEX idx_users_name ON users(name)',
+      undefined,
+      100,
+    )
 
     const result = await engine.execute(
       'SELECT id, name FROM users WHERE id = $1',
@@ -59,6 +64,14 @@ describe('PGliteEngine', () => {
         ],
       },
     ])
+    const indexes = await engine.introspectIndexes()
+    expect(indexes).toContainEqual({
+      schemaName: 'public',
+      tableName: 'users',
+      indexName: 'idx_users_name',
+      definition:
+        'CREATE INDEX idx_users_name ON public.users USING btree (name)',
+    })
   })
 
   it('reports invalid SQL and resets the in-memory database', async () => {

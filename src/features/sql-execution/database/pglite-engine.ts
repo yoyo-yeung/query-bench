@@ -1,5 +1,10 @@
 import { PGlite } from '@electric-sql/pglite'
-import type { DatabaseSchema, QueryResult, SqlParameter } from './protocol'
+import type {
+  DatabaseIndex,
+  DatabaseSchema,
+  QueryResult,
+  SqlParameter,
+} from './protocol'
 
 export type PGliteFactory = () => Promise<PGlite>
 
@@ -89,6 +94,27 @@ export class PGliteEngine {
       tableType: table.table_type,
       columns:
         columnsByTable.get(`${table.table_schema}.${table.table_name}`) ?? [],
+    }))
+  }
+
+  async introspectIndexes(): Promise<DatabaseIndex[]> {
+    const database = await this.ensureDatabase()
+    const response = await database.query<{
+      schemaname: string
+      tablename: string
+      indexname: string
+      indexdef: string
+    }>(`
+      SELECT schemaname, tablename, indexname, indexdef
+      FROM pg_indexes
+      WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+      ORDER BY schemaname, tablename, indexname
+    `)
+    return response.rows.map((index) => ({
+      schemaName: index.schemaname,
+      tableName: index.tablename,
+      indexName: index.indexname,
+      definition: index.indexdef,
     }))
   }
 

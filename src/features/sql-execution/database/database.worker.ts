@@ -91,6 +91,13 @@ workerScope.onmessage = (event) => {
             schema: await engine.introspect(),
           })
           break
+        case 'introspect-indexes':
+          workerScope.postMessage({
+            type: 'index-introspection-result',
+            requestId: request.requestId,
+            indexes: await engine.introspectIndexes(),
+          })
+          break
       }
     } catch (error) {
       workerScope.postMessage({

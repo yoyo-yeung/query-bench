@@ -48,6 +48,16 @@ export const DatabaseSchemaSchema = z.array(SchemaTableSchema)
 
 export type DatabaseSchema = z.infer<typeof DatabaseSchemaSchema>
 
+export const DatabaseIndexSchema = z.object({
+  schemaName: z.string(),
+  tableName: z.string(),
+  indexName: z.string(),
+  definition: z.string(),
+})
+export type DatabaseIndex = z.infer<typeof DatabaseIndexSchema>
+
+export const DatabaseIndexesSchema = z.array(DatabaseIndexSchema)
+
 export const WorkerRequestSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('init'),
@@ -66,6 +76,10 @@ export const WorkerRequestSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('introspect'),
+    requestId: z.string(),
+  }),
+  z.object({
+    type: z.literal('introspect-indexes'),
     requestId: z.string(),
   }),
 ])
@@ -90,6 +104,11 @@ export const WorkerResponseSchema = z.discriminatedUnion('type', [
     type: z.literal('introspection-result'),
     requestId: z.string(),
     schema: DatabaseSchemaSchema,
+  }),
+  z.object({
+    type: z.literal('index-introspection-result'),
+    requestId: z.string(),
+    indexes: DatabaseIndexesSchema,
   }),
   z.object({
     type: z.literal('error'),

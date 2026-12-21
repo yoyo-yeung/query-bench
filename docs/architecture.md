@@ -22,6 +22,8 @@ is static; no runtime server or hosted database is required.
 - `src/features/execution-plans`: plan parsing and visualization.
 - `src/features/correctness`: result comparison and controlled correctness
   verification.
+- `src/features/ai-assistant`: optional OpenRouter client, prompt construction,
+  proposal validation, and confirmation-gated UI.
 - `src/features/experiment-persistence`: IndexedDB schemas and experiment
   persistence.
 - `src/features/statistical-analysis`: deterministic descriptive statistics
@@ -142,6 +144,31 @@ Correctness reports are stored with benchmark runs. A candidate can be labelled
 a verified improvement only when benchmark failures are absent, correctness
 passes, all measured samples are valid, and the candidate mean is lower.
 
+## Optional AI assistant model
+
+The AI assistant is an optional, browser-only OpenRouter integration. It uses
+the OpenAI-compatible chat completion API at
+`https://openrouter.ai/api/v1`. The default model is `openrouter/free`.
+
+The client validates model availability and zero pricing from OpenRouter's
+public models endpoint before a chat request. Paid models are rejected.
+The API key is held in memory only and is never persisted or included in
+benchmark exports.
+
+The assistant receives schema, indexes, execution plan, benchmark statistics,
+correctness results, and baseline SQL. Raw table contents are excluded unless
+explicitly approved at the service boundary. The UI does not enable raw-row
+approval.
+
+Model output is parsed with Zod and treated as untrusted. Candidate SQL must
+be supported read-only SQL. Setup SQL is reviewed by the user, and destructive
+setup statements are rejected by the proposal service. The UI requires explicit
+confirmation before replacing candidate SQL/setup.
+
+Proposal acceptance does not run correctness or performance tests. The user
+must start the benchmark workflow, which runs correctness verification and
+real PGlite measurements before a verified-improvement label is produced.
+
 ## Data and state
 
 - Zustand holds shared UI and experiment state.
@@ -150,7 +177,8 @@ passes, all measured samples are valid, and the candidate mean is lower.
 - Benchmark persistence is implemented through the benchmark feature.
 - Correctness reports are persisted with benchmark experiments.
 - Browser storage is the source of truth for all experiment data.
-- No application data is sent to a remote service.
+- Core application data stays local. Optional AI context is sent only after
+  the user supplies a key and requests an OpenRouter proposal.
 
 ## Deployment
 
@@ -165,5 +193,5 @@ server endpoints, or external database.
 
 ## Future integrations
 
-OpenRouter support may be added later. Credentials will be supplied by the
-user at runtime and must never be embedded in frontend assets.
+The optional AI assistant is the only external integration. It requires
+user-provided credentials at runtime and must never embed private API keys.

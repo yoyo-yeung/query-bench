@@ -21,6 +21,7 @@ benchmarking. Execution-plan visualization remains planned.
 - Deterministic synthetic datasets with seeded generation
 - Controlled baseline/candidate SQL benchmarking
 - Automated query correctness verification
+- Optional OpenRouter SQL optimisation assistant
 - PostgreSQL execution plan parsing, comparison, and visualization
 - Deterministic, reproducible behavior
 - Real benchmark measurements only
@@ -122,6 +123,22 @@ inconclusive.
 See [Correctness verification](docs/correctness-verification.md) for
 normalization, tolerance, safety, limitations, and reporting details.
 
+## Optional AI assistant
+
+QueryBench can optionally use OpenRouter's OpenAI-compatible chat completion
+API. The default model is `openrouter/free`, and compatible free models are
+selected from the current public model list. Users provide their own API key
+in memory; no application-owned key is bundled.
+
+The assistant receives schema, indexes, plan, benchmark statistics,
+correctness results, and baseline SQL. Raw table contents are not sent by
+default. Model output is validated, and candidate SQL is not applied without
+user confirmation. Correctness and performance tests still determine the
+actual outcome.
+
+See [AI design](docs/ai-design.md) for privacy, CORS, model validation,
+prompt-injection defenses, and evaluation workflow.
+
 ## Execution plan analysis
 
 The benchmark workspace captures PostgreSQL `EXPLAIN (FORMAT JSON)` plans and,
@@ -169,6 +186,7 @@ GitHub Pages can serve the production build under its repository subpath.
 - [Dataset templates](docs/datasets.md)
 - [Benchmark methodology](docs/benchmark-methodology.md)
 - [Correctness verification](docs/correctness-verification.md)
+- [AI design](docs/ai-design.md)
 - [Execution plan analysis](docs/execution-plan-analysis.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)

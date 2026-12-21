@@ -11,6 +11,7 @@ import { DatabaseEngine } from '../../sql-execution/database/database-engine'
 import { SqlEditor } from '../../sql-execution/components/SqlEditor'
 import { DatasetService } from '../../dataset-generation/dataset-service'
 import { ExecutionPlanComparison } from '../../execution-plans/components/ExecutionPlanVisualization'
+import { AiAssistantPanel } from '../../ai-assistant/components/AiAssistantPanel'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
 import type { DatasetConfig } from '../../dataset-generation/types'
 import {
@@ -728,6 +729,22 @@ export function BenchmarkPanel() {
           />
         </div>
       ) : null}
+
+      <AiAssistantPanel
+        database={baselineDatabase}
+        baselineSql={config.baselineSql}
+        executionPlan={run?.plans.baseline ?? null}
+        benchmarkSummary={run?.summary ?? null}
+        correctness={run?.correctness ?? null}
+        onApplyProposal={(proposal) => {
+          setConfig((current) => ({
+            ...current,
+            candidateSql: proposal.candidateSql,
+            candidateSetupSql: proposal.setupSql ?? '',
+          }))
+          setStatus('AI proposal applied; run benchmark to verify')
+        }}
+      />
 
       {history.length > 0 ? (
         <div className="mt-5 border-t border-slate-800 pt-4">

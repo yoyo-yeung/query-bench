@@ -44,6 +44,9 @@
 - Duplicate-aware multiset and ordered comparison
 - Exact numeric and normalized date/timestamp handling
 - Read-only and nondeterministic query safeguards
+- Optional OpenRouter proposal workflow
+- Structured model output validation and confirmation gate
+- Free-model availability/pricing validation
 
 ## Phase 5: Analysis and visualization — complete
 

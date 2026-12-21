@@ -1,6 +1,7 @@
 import {
   WorkerResponseSchema,
   type DatabaseSchema,
+  type DatabaseIndex,
   type QueryResult,
   type SqlParameter,
   type WorkerRequest,
@@ -42,6 +43,7 @@ export type DatabaseEngineApi = {
   execute(sql: string, options?: ExecuteQueryOptions): Promise<QueryResult>
   reset(): Promise<void>
   introspect(): Promise<DatabaseSchema>
+  introspectIndexes?(): Promise<DatabaseIndex[]>
   cancel(requestId?: string): Promise<void>
   dispose(): void
 }
@@ -149,7 +151,19 @@ export class DatabaseEngine implements DatabaseEngineApi {
         'The database worker returned an unexpected response.',
       )
     }
+
     return response.schema
+  }
+
+  async introspectIndexes(): Promise<DatabaseIndex[]> {
+    await this.initialize()
+    const response = await this.sendRequest({ type: 'introspect-indexes' })
+    if (response.type !== 'index-introspection-result') {
+      throw new DatabaseEngineError(
+        'The database worker returned an unexpected response.',
+      )
+    }
+    return response.indexes
   }
 
   async cancel(requestId?: string): Promise<void> {
