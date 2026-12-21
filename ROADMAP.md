@@ -29,13 +29,17 @@
 - IndexedDB configuration persistence and regeneration
 - JSON dataset and CSV table import/export
 
-## Phase 4: Benchmarking
+## Phase 4: Benchmarking — complete
 
-- Query variant management
+- Baseline/candidate query configuration
+- Independent database state preparation
 - Warm-up and measured repetitions
-- Real timing collection with explicit assumptions
-- Run metadata and reproducibility information
-- Result equivalence verification
+- Engine-reported and client elapsed timing
+- Alternating measured execution order
+- Failure and result mismatch recording
+- Summary statistics and comparison charts
+- IndexedDB experiment persistence
+- JSON and CSV export
 
 ## Phase 5: Analysis and visualization
 
@@ -43,6 +47,7 @@
 - Statistical summaries and comparison charts
 - Recharts-based visualizations
 - Clear uncertainty and measurement limitations
+- Production PostgreSQL workload comparison guidance
 
 ## Phase 6: Experiment persistence and portability
 

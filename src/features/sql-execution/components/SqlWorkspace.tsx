@@ -15,6 +15,7 @@ import { QueryResults } from './QueryResults'
 import { SchemaExplorer } from './SchemaExplorer'
 import { SqlEditor } from './SqlEditor'
 import { DatasetPanel } from '../../dataset-generation/components/DatasetPanel'
+import { BenchmarkPanel } from '../../benchmarking/components/BenchmarkPanel'
 
 type QueryHistoryEntry = {
   sql: string
@@ -396,6 +397,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
           <div className="min-h-64 flex-1">
             <QueryResults result={result} error={error} running={running} />
           </div>
+          <BenchmarkPanel />
         </section>
 
         <aside className="border-t border-slate-800 bg-slate-950 lg:border-l lg:border-t-0">

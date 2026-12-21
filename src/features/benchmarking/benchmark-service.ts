@@ -1,0 +1,478 @@
+import type { DatabaseEngineApi } from '../sql-execution/database/database-engine'
+import type { QueryResult } from '../sql-execution/database/protocol'
+import {
+  DatasetService,
+  type DatasetGenerationOptions,
+} from '../dataset-generation/dataset-service'
+import {
+  BenchmarkExperimentConfigSchema,
+  type BenchmarkExperimentConfig,
+  type BenchmarkFailure,
+  type BenchmarkRawMeasurement,
+  type BenchmarkRun,
+  type BenchmarkRunOptions,
+  type BenchmarkSummary,
+  type BenchmarkVariant,
+  type BenchmarkVariantPreparation,
+} from './types'
+import { summarizeMeasurements } from './statistics'
+
+export class BenchmarkCancelledError extends Error {
+  constructor() {
+    super('Benchmark execution was cancelled.')
+    this.name = 'BenchmarkCancelledError'
+  }
+}
+
+type VariantRuntime = {
+  variant: BenchmarkVariant
+  database: DatabaseEngineApi
+  datasetService: DatasetService
+}
+
+type PreparationResult = {
+  preparation: BenchmarkVariantPreparation
+  failures: BenchmarkFailure[]
+  warmupMeasurements: BenchmarkRawMeasurement[]
+}
+
+export type BenchmarkServiceOptions = {
+  baselineDatabase: DatabaseEngineApi
+  candidateDatabase: DatabaseEngineApi
+  baselineDatasetService: DatasetService
+  candidateDatasetService: DatasetService
+}
+
+export class BenchmarkService {
+  private readonly baseline: VariantRuntime
+  private readonly candidate: VariantRuntime
+
+  constructor(options: BenchmarkServiceOptions) {
+    this.baseline = {
+      variant: 'baseline',
+      database: options.baselineDatabase,
+      datasetService: options.baselineDatasetService,
+    }
+    this.candidate = {
+      variant: 'candidate',
+      database: options.candidateDatabase,
+      datasetService: options.candidateDatasetService,
+    }
+  }
+
+  async run(
+    input: BenchmarkExperimentConfig,
+    options: BenchmarkRunOptions = {},
+  ): Promise<BenchmarkRun> {
+    const config = BenchmarkExperimentConfigSchema.parse(input)
+    const startedAt = new Date().toISOString()
+    const rawMeasurements: BenchmarkRawMeasurement[] = []
+    const failures: BenchmarkFailure[] = []
+    const abort = () => {
+      void this.baseline.database.cancel()
+      void this.candidate.database.cancel()
+    }
+
+    if (options.signal?.aborted) throw new BenchmarkCancelledError()
+    options.signal?.addEventListener('abort', abort, { once: true })
+
+    try {
+      const preparationOrder = config.alternateExecutionOrder
+        ? [this.baseline, this.candidate]
+        : [this.baseline, this.candidate]
+      const preparations = new Map<BenchmarkVariant, PreparationResult>()
+
+      for (const runtime of preparationOrder) {
+        throwIfAborted(options.signal)
+        const preparation = await this.prepareVariant(runtime, config, options)
+        preparations.set(runtime.variant, preparation)
+        rawMeasurements.push(...preparation.warmupMeasurements)
+        failures.push(...preparation.failures)
+      }
+
+      const baselinePreparation = preparations.get('baseline')
+      const candidatePreparation = preparations.get('candidate')
+      if (!baselinePreparation || !candidatePreparation) {
+        throw new Error('Benchmark preparation did not complete.')
+      }
+
+      const measuredMeasurements: BenchmarkRawMeasurement[] = []
+      for (
+        let iteration = 1;
+        iteration <= config.measuredIterations;
+        iteration += 1
+      ) {
+        throwIfAborted(options.signal)
+        const order =
+          config.alternateExecutionOrder && iteration % 2 === 0
+            ? [this.candidate, this.baseline]
+            : [this.baseline, this.candidate]
+
+        for (const runtime of order) {
+          throwIfAborted(options.signal)
+          const measurement = await this.runMeasuredQuery(
+            runtime,
+            config,
+            iteration,
+            options,
+          )
+          measuredMeasurements.push(measurement)
+          if (measurement.status === 'failure') {
+            failures.push(
+              createFailure(
+                runtime.variant,
+                'measured',
+                iteration,
+                measurement.error ?? 'Measured query failed.',
+              ),
+            )
+          }
+        }
+        options.onProgress?.({
+          phase: 'measured',
+          completed: iteration,
+          total: config.measuredIterations,
+          percent: Math.round((iteration / config.measuredIterations) * 100),
+          message: `Completed measured iteration ${iteration}`,
+        })
+      }
+
+      rawMeasurements.push(...measuredMeasurements)
+      const summary = createSummary(
+        rawMeasurements,
+        baselinePreparation.preparation,
+        candidatePreparation.preparation,
+        failures,
+      )
+      options.onProgress?.({
+        phase: 'complete',
+        completed: config.measuredIterations,
+        total: config.measuredIterations,
+        percent: 100,
+        message: 'Benchmark complete',
+      })
+
+      return {
+        id: globalThis.crypto.randomUUID(),
+        config,
+        startedAt,
+        completedAt: new Date().toISOString(),
+        rawMeasurements,
+        failures,
+        summary,
+        environment: getEnvironment(),
+      }
+    } catch (error) {
+      if (options.signal?.aborted) throw new BenchmarkCancelledError()
+      throw error
+    } finally {
+      options.signal?.removeEventListener('abort', abort)
+    }
+  }
+
+  private async prepareVariant(
+    runtime: VariantRuntime,
+    config: BenchmarkExperimentConfig,
+    options: BenchmarkRunOptions,
+  ): Promise<PreparationResult> {
+    const failures: BenchmarkFailure[] = []
+    const warmupMeasurements: BenchmarkRawMeasurement[] = []
+    const datasetStart = performance.now()
+    let datasetDurationMs = 0
+    let setupDurationMs = 0
+    let setupStatus: 'success' | 'failure' = 'success'
+
+    options.onProgress?.({
+      phase: 'dataset',
+      variant: runtime.variant,
+      completed: 0,
+      total: 1,
+      percent: 0,
+      message: `Preparing ${runtime.variant} dataset`,
+    })
+
+    const datasetOptions: DatasetGenerationOptions = {
+      signal: options.signal,
+      onProgress: (progress) =>
+        options.onProgress?.({
+          phase: 'dataset',
+          variant: runtime.variant,
+          completed: progress.generatedRows,
+          total: progress.totalRows,
+          percent: progress.percent,
+          message: `Generating ${runtime.variant} dataset`,
+        }),
+    }
+
+    try {
+      const datasetResult = await runtime.datasetService.generate(
+        config.datasetConfig,
+        datasetOptions,
+      )
+      datasetDurationMs = datasetResult.durationMs
+    } catch (error) {
+      datasetDurationMs = performance.now() - datasetStart
+      setupStatus = 'failure'
+      failures.push(
+        createFailure(
+          runtime.variant,
+          'dataset',
+          undefined,
+          getErrorMessage(error),
+        ),
+      )
+      return {
+        preparation: {
+          datasetDurationMs,
+          setupDurationMs,
+          setupStatus,
+        },
+        failures,
+        warmupMeasurements,
+      }
+    }
+
+    const setupSql =
+      runtime.variant === 'baseline'
+        ? config.baselineSetupSql
+        : config.candidateSetupSql
+    if (setupSql.trim()) {
+      const setupStart = performance.now()
+      try {
+        await runtime.database.execute(setupSql, {
+          timeoutMs: config.executionLimits.queryTimeoutMs,
+          maxRows: 1,
+        })
+        setupDurationMs = performance.now() - setupStart
+      } catch (error) {
+        setupDurationMs = performance.now() - setupStart
+        setupStatus = 'failure'
+        failures.push(
+          createFailure(
+            runtime.variant,
+            'setup',
+            undefined,
+            getErrorMessage(error),
+          ),
+        )
+        return {
+          preparation: {
+            datasetDurationMs,
+            setupDurationMs,
+            setupStatus,
+          },
+          failures,
+          warmupMeasurements,
+        }
+      }
+    }
+
+    const sql =
+      runtime.variant === 'baseline' ? config.baselineSql : config.candidateSql
+    for (
+      let iteration = 1;
+      iteration <= config.warmupIterations;
+      iteration += 1
+    ) {
+      throwIfAborted(options.signal)
+      options.onProgress?.({
+        phase: 'warmup',
+        variant: runtime.variant,
+        completed: iteration,
+        total: config.warmupIterations,
+        percent: Math.round((iteration / config.warmupIterations) * 100),
+        message: `Running ${runtime.variant} warm-up ${iteration}`,
+      })
+      const measurement = await this.executeQuery(
+        runtime,
+        sql,
+        iteration,
+        'warmup',
+        config.executionLimits,
+      )
+      warmupMeasurements.push(measurement)
+      if (measurement.status === 'failure') {
+        failures.push(
+          createFailure(
+            runtime.variant,
+            'warmup',
+            iteration,
+            measurement.error ?? 'Warm-up query failed.',
+          ),
+        )
+      }
+    }
+
+    return {
+      preparation: {
+        datasetDurationMs,
+        setupDurationMs,
+        setupStatus,
+      },
+      failures,
+      warmupMeasurements,
+    }
+  }
+
+  private async runMeasuredQuery(
+    runtime: VariantRuntime,
+    config: BenchmarkExperimentConfig,
+    iteration: number,
+    options: BenchmarkRunOptions,
+  ): Promise<BenchmarkRawMeasurement> {
+    throwIfAborted(options.signal)
+    const sql =
+      runtime.variant === 'baseline' ? config.baselineSql : config.candidateSql
+    return this.executeQuery(
+      runtime,
+      sql,
+      iteration,
+      'measured',
+      config.executionLimits,
+    )
+  }
+
+  private async executeQuery(
+    runtime: VariantRuntime,
+    sql: string,
+    iteration: number,
+    phase: 'warmup' | 'measured',
+    limits: BenchmarkExperimentConfig['executionLimits'],
+  ): Promise<BenchmarkRawMeasurement> {
+    const startedAt = new Date().toISOString()
+    const clientStart = performance.now()
+    try {
+      const result = await runtime.database.execute(sql, {
+        timeoutMs: limits.queryTimeoutMs,
+        maxRows: limits.maxRows,
+      })
+      return {
+        variant: runtime.variant,
+        iteration,
+        phase,
+        status: 'success',
+        startedAt,
+        engineDurationMs: result.durationMs,
+        clientElapsedMs: performance.now() - clientStart,
+        rowCount: result.rows.length,
+        resultFingerprint: fingerprintRows(result),
+      }
+    } catch (error) {
+      return {
+        variant: runtime.variant,
+        iteration,
+        phase,
+        status: 'failure',
+        startedAt,
+        clientElapsedMs: performance.now() - clientStart,
+        error: getErrorMessage(error),
+      }
+    }
+  }
+}
+
+function createSummary(
+  measurements: BenchmarkRawMeasurement[],
+  baselinePreparation: BenchmarkVariantPreparation,
+  candidatePreparation: BenchmarkVariantPreparation,
+  failures: BenchmarkFailure[],
+): BenchmarkSummary {
+  const statistics = summarizeMeasurements(measurements)
+  const baselineFailures = failures.filter(
+    (failure) =>
+      failure.variant === 'baseline' &&
+      (failure.phase === 'dataset' || failure.phase === 'setup'),
+  ).length
+  const candidateFailures = failures.filter(
+    (failure) =>
+      failure.variant === 'candidate' &&
+      (failure.phase === 'dataset' || failure.phase === 'setup'),
+  ).length
+  const measured = measurements.filter(
+    (measurement) => measurement.phase === 'measured',
+  )
+  let resultMismatchCount = 0
+  for (let iteration = 1; iteration <= measured.length; iteration += 1) {
+    const baseline = measured.find(
+      (measurement) =>
+        measurement.variant === 'baseline' &&
+        measurement.iteration === iteration &&
+        measurement.status === 'success',
+    )
+    const candidate = measured.find(
+      (measurement) =>
+        measurement.variant === 'candidate' &&
+        measurement.iteration === iteration &&
+        measurement.status === 'success',
+    )
+    if (
+      baseline &&
+      candidate &&
+      baseline.resultFingerprint !== candidate.resultFingerprint
+    ) {
+      resultMismatchCount += 1
+    }
+  }
+
+  return {
+    baseline: {
+      ...statistics.baseline,
+      failureCount: statistics.baseline.failureCount + baselineFailures,
+    },
+    candidate: {
+      ...statistics.candidate,
+      failureCount: statistics.candidate.failureCount + candidateFailures,
+    },
+    speedupRatio: statistics.speedupRatio,
+    percentageChange: statistics.percentageChange,
+    resultMismatchCount,
+    baselinePreparation,
+    candidatePreparation,
+  }
+}
+
+function createFailure(
+  variant: BenchmarkVariant,
+  phase: BenchmarkFailure['phase'],
+  iteration: number | undefined,
+  message: string,
+): BenchmarkFailure {
+  return {
+    variant,
+    phase,
+    iteration,
+    message,
+    occurredAt: new Date().toISOString(),
+  }
+}
+
+function fingerprintRows(result: QueryResult): string {
+  const serialized = JSON.stringify(result.rows, (_, value) =>
+    typeof value === 'bigint' ? value.toString() : value,
+  )
+  let hash = 2166136261
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `rows-${(hash >>> 0).toString(16).padStart(8, '0')}`
+}
+
+function getErrorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : 'An unexpected error occurred.'
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new BenchmarkCancelledError()
+}
+
+function getEnvironment(): BenchmarkRun['environment'] {
+  const navigatorValue = globalThis.navigator
+  return {
+    browser: navigatorValue?.userAgent ?? 'Unknown',
+    userAgent: navigatorValue?.userAgent ?? 'Unknown',
+    hardwareConcurrency: navigatorValue?.hardwareConcurrency ?? null,
+  }
+}

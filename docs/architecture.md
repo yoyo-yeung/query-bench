@@ -18,7 +18,7 @@ is static; no runtime server or hosted database is required.
   generation orchestration, worker protocols, persistence, and UI.
 - `src/features/sql-execution`: database execution API and worker boundaries.
 - `src/features/benchmarking`: benchmark runs, repetitions, and result
-  collection.
+  collection, statistics, persistence, and UI.
 - `src/features/execution-plans`: plan parsing and visualization.
 - `src/features/experiment-persistence`: IndexedDB schemas and experiment
   persistence.
@@ -75,12 +75,31 @@ configuration, fingerprint, and every table. CSV exports contain one selected
 table. JSON imports restore all tables; CSV imports create a selected table
 without foreign-key constraints for a clean standalone import.
 
+## Benchmark execution model
+
+`BenchmarkService` accepts independent baseline and candidate database APIs and
+dataset services. It restores each dataset in its own database worker, applies
+the variant setup SQL, runs warm-ups, and then executes measured queries.
+
+Measured query order alternates when enabled. The service records both PGlite
+engine-reported duration and client elapsed time. Dataset generation and setup
+durations are stored separately and are never included in query measurements.
+
+Warm-up records are retained in raw results but excluded from summary
+statistics. Query failures are recorded as failures rather than removed.
+Successful result fingerprints are compared for each measured iteration.
+
+The service calculates summary statistics in a UI-independent module. The UI
+renders raw measurements, summary cards, and charts. Saved benchmark
+experiments contain the validated configuration, raw measurements, failures,
+summary statistics, environment metadata, and timestamps.
+
 ## Data and state
 
 - Zustand holds shared UI and experiment state.
 - IndexedDB stores durable SQL experiments, query history, and dataset
   configurations.
-- Benchmark persistence will be added with the benchmark feature.
+- Benchmark persistence is implemented through the benchmark feature.
 - Browser storage is the source of truth for all experiment data.
 - No application data is sent to a remote service.
 

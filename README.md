@@ -6,8 +6,8 @@ datasets, execute SQL, compare query performance, investigate execution plans,
 and verify that optimizations preserve query results.
 
 QueryBench includes a browser PostgreSQL engine, interactive SQL workspace,
-and configurable synthetic dataset generation. Benchmark comparison and plan
-visualization remain planned.
+configurable synthetic dataset generation, and controlled SQL performance
+benchmarking. Execution-plan visualization remains planned.
 
 ## Principles
 
@@ -19,6 +19,7 @@ visualization remain planned.
 - PGlite PostgreSQL queries with configurable timeout and result limits
 - IndexedDB persistence for saved SQL experiments
 - Deterministic synthetic datasets with seeded generation
+- Controlled baseline/candidate SQL benchmarking
 - Deterministic, reproducible behavior
 - Real benchmark measurements only
 
@@ -83,6 +84,26 @@ CSV. JSON and CSV files can be imported back into the experimental database.
 See [Dataset templates and methodology](docs/datasets.md) for schema and
 generation details.
 
+## SQL benchmarking
+
+The benchmark workspace compares a baseline SQL query with a candidate query
+using independent PGlite database workers. It:
+
+- Restores the selected synthetic dataset before each variant
+- Applies baseline and candidate setup SQL separately
+- Runs configurable warm-up iterations
+- Alternates measured execution order where enabled
+- Records engine-reported duration and client elapsed time
+- Keeps setup and dataset preparation time out of query measurements
+- Records failures and result mismatches
+- Calculates minimum, maximum, mean, median, sample standard deviation, P95,
+  speedup ratio, and percentage change
+- Saves configurations and raw results to IndexedDB
+- Exports JSON and CSV
+
+See [Benchmark methodology](docs/benchmark-methodology.md) for experimental
+design, known limitations, and interpretation guidance.
+
 ## Commands
 
 ```sh
@@ -113,5 +134,6 @@ GitHub Pages can serve the production build under its repository subpath.
 
 - [Architecture](docs/architecture.md)
 - [Dataset templates](docs/datasets.md)
+- [Benchmark methodology](docs/benchmark-methodology.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)
