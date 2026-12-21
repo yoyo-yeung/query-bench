@@ -1,0 +1,113 @@
+import { PGlite } from '@electric-sql/pglite'
+import type { DatabaseSchema, QueryResult, SqlParameter } from './protocol'
+
+export type PGliteFactory = () => Promise<PGlite>
+
+export class PGliteEngine {
+  private database: PGlite | null = null
+  private readonly createDatabase: PGliteFactory
+
+  constructor(createDatabase: PGliteFactory = () => PGlite.create()) {
+    this.createDatabase = createDatabase
+  }
+
+  async initialize(): Promise<void> {
+    await this.ensureDatabase()
+  }
+
+  async execute(
+    sql: string,
+    params: SqlParameter[] | undefined,
+    maxRows: number,
+  ): Promise<QueryResult> {
+    const database = await this.ensureDatabase()
+    const start = performance.now()
+    const response = await database.query<Record<string, unknown>>(sql, params)
+    const durationMs = performance.now() - start
+    const truncated = response.rows.length > maxRows
+
+    return {
+      rows: response.rows.slice(0, maxRows),
+      columns: response.fields.map((field) => ({
+        name: field.name,
+        dataTypeId: field.dataTypeID,
+      })),
+      command: response.command,
+      rowCount: response.rowCount,
+      affectedRows: response.affectedRows,
+      truncated,
+      durationMs,
+    }
+  }
+
+  async introspect(): Promise<DatabaseSchema> {
+    const database = await this.ensureDatabase()
+    const tableResponse = await database.query<{
+      table_schema: string
+      table_name: string
+      table_type: string
+    }>(`
+      SELECT table_schema, table_name, table_type
+      FROM information_schema.tables
+      WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+      ORDER BY table_schema, table_name
+    `)
+    const columnResponse = await database.query<{
+      table_schema: string
+      table_name: string
+      column_name: string
+      data_type: string
+      is_nullable: string
+      column_default: string | null
+      ordinal_position: number
+    }>(`
+      SELECT table_schema, table_name, column_name, data_type,
+             is_nullable, column_default, ordinal_position
+      FROM information_schema.columns
+      WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+      ORDER BY table_schema, table_name, ordinal_position
+    `)
+
+    const columnsByTable = new Map<string, DatabaseSchema[number]['columns']>()
+
+    for (const column of columnResponse.rows) {
+      const key = `${column.table_schema}.${column.table_name}`
+      const columns = columnsByTable.get(key) ?? []
+      columns.push({
+        name: column.column_name,
+        dataType: column.data_type,
+        isNullable: column.is_nullable === 'YES',
+        defaultValue: column.column_default,
+        ordinalPosition: column.ordinal_position,
+      })
+      columnsByTable.set(key, columns)
+    }
+
+    return tableResponse.rows.map((table) => ({
+      schemaName: table.table_schema,
+      tableName: table.table_name,
+      tableType: table.table_type,
+      columns:
+        columnsByTable.get(`${table.table_schema}.${table.table_name}`) ?? [],
+    }))
+  }
+
+  async reset(): Promise<void> {
+    await this.close()
+    await this.ensureDatabase()
+  }
+
+  async close(): Promise<void> {
+    if (this.database) {
+      await this.database.close()
+      this.database = null
+    }
+  }
+
+  private async ensureDatabase(): Promise<PGlite> {
+    if (!this.database) {
+      this.database = await this.createDatabase()
+    }
+    return this.database
+  }
+}

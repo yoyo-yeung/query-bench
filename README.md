@@ -5,8 +5,9 @@ benchmarking laboratory. It is designed for developers who want to generate
 datasets, execute SQL, compare query performance, investigate execution plans,
 and verify that optimizations preserve query results.
 
-This repository currently contains the application foundation. The database
-execution and benchmark engines are intentionally not implemented yet.
+QueryBench currently includes a browser PostgreSQL engine and interactive SQL
+workspace. Dataset generation, benchmark comparison, and plan visualization
+remain planned.
 
 ## Principles
 
@@ -15,6 +16,8 @@ execution and benchmark engines are intentionally not implemented yet.
 - No backend, serverless function, hosted database, account, or API key required
 - Browser-local databases and experiment data
 - Web Worker execution for expensive database operations
+- PGlite PostgreSQL queries with configurable timeout and result limits
+- IndexedDB persistence for saved SQL experiments
 - Deterministic, reproducible behavior
 - Real benchmark measurements only
 
@@ -43,6 +46,22 @@ npm run dev
 The development server prints the local URL. The production build is written to
 `dist`.
 
+## SQL workspace
+
+The workspace runs PostgreSQL inside a dedicated Web Worker using PGlite. It
+includes:
+
+- Monaco SQL editor with PostgreSQL formatting
+- Database schema explorer with table and column details
+- Query execution, duration, result table, and useful SQL errors
+- Query history and saved experiments in IndexedDB
+- Sample database loading and database reset
+- Query cancellation with worker termination and database recovery
+
+Database operations run in a worker, so the main UI thread remains responsive.
+The database is temporary and in-memory. It is reset when the page reloads
+unless a SQL experiment is saved in browser storage.
+
 ## Commands
 
 ```sh
@@ -64,6 +83,10 @@ The Vite base path is configured for a GitHub Pages project site at
 GitHub Pages.
 
 If the repository has a different name, update `base` in `vite.config.ts`.
+
+The PGlite worker and Monaco editor workers are bundled as static assets. The
+application does not require cross-origin isolation or special hosting headers;
+GitHub Pages can serve the production build under its repository subpath.
 
 ## Documentation
 

@@ -1,5 +1,5 @@
-import { WorkbenchShell } from '../features/workbench/components/WorkbenchShell'
+import { SqlWorkspace } from '../features/sql-execution/components/SqlWorkspace'
 
 export function App() {
-  return <WorkbenchShell />
+  return <SqlWorkspace />
 }

@@ -7,13 +7,16 @@
 - Feature-oriented repository boundaries
 - Static GitHub Pages deployment configuration
 
-## Phase 2: Browser database execution
+## Phase 2: Browser database execution — complete
 
 - PGlite initialization in a Web Worker
 - Runtime validation for worker messages
-- SQL editor integration with Monaco
+- Monaco SQL editor and PostgreSQL formatting
 - Query result display and error handling
-- Persisted database state where appropriate
+- Schema introspection
+- Query timeout, cancellation, and worker recovery
+- In-memory database reset
+- IndexedDB experiment persistence
 
 ## Phase 3: Dataset generation
 
@@ -21,6 +24,7 @@
 - PostgreSQL data generation workflows
 - Dataset previews and size controls
 - Deterministic seed handling
+- Saved dataset definitions and reproducibility metadata
 
 ## Phase 4: Benchmarking
 

@@ -25,21 +25,39 @@ is static; no runtime server or hosted database is required.
 - `src/features/statistical-analysis`: deterministic descriptive statistics
   and comparison calculations.
 
-## Execution model
+## Database execution model
 
-UI components submit requests through feature APIs. Expensive database work
-will run in Web Workers so that query execution and result processing do not
-block the interface. Worker messages and persisted records are validated at
-the boundary with Zod.
+The SQL workspace submits requests to `DatabaseEngine`, which owns a dedicated
+PGlite Web Worker. The worker creates an in-memory PGlite database and executes
+queries without blocking the UI thread.
 
-The database engine and benchmark runner are intentionally not implemented in
-this initialization phase.
+The main-thread and worker protocol is typed and validated with Zod. Requests
+contain a request ID, operation, SQL parameters, and result limit. Responses
+contain query results, schema metadata, or structured database errors.
+
+PGlite's query API does not provide a reliable cancellation signal. Query
+timeouts and user cancellation therefore terminate the worker and create a
+fresh worker/database. This guarantees recovery from a stuck query. The
+database is intentionally in-memory and temporary.
+
+Query results are capped at a configurable row limit. The UI defaults to 5,000
+rows and reports when a result was truncated.
+
+## Schema and SQL behavior
+
+Schema introspection queries PostgreSQL `information_schema` tables and maps
+them into typed table and column records. SQL execution supports parameterized
+queries. Invalid SQL is returned as a structured error with PostgreSQL code,
+detail, hint, and position where available.
+
+The sample database is loaded by executing a sequence of DDL and DML statements
+against the temporary database.
 
 ## Data and state
 
 - Zustand holds shared UI and experiment state.
-- IndexedDB stores durable experiments, datasets, benchmark runs, and
-  user-created configuration.
+- IndexedDB stores durable SQL experiments and query history.
+- Dataset and benchmark persistence will be added with those features.
 - Browser storage is the source of truth for all experiment data.
 - No application data is sent to a remote service.
 
@@ -49,6 +67,10 @@ Vite builds static assets with a `/query-bench/` base path for GitHub Pages.
 The repository workflow uploads `dist` as a Pages artifact. A repository with
 a different name must update the Vite base path or provide an equivalent
 deployment configuration.
+
+PGlite and Monaco editor workers are bundled by Vite as static worker assets.
+The application uses no cross-origin isolation, shared-array-buffer headers,
+server endpoints, or external database.
 
 ## Future integrations
 
