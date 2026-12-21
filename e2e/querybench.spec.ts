@@ -5,6 +5,7 @@ import { BenchmarkRunSchema } from '../src/features/benchmarking/types'
 async function openApp(page: Page): Promise<void> {
   await page.goto('/query-bench/')
   await expect(page).toHaveTitle('QueryBench')
+  await page.getByRole('button', { name: 'Get started' }).click()
   await expect(page.getByText('Database ready')).toBeVisible({
     timeout: 30_000,
   })
@@ -46,6 +47,41 @@ async function runBenchmark(
     timeout: 180_000,
   })
 }
+
+test('shows the welcome guide once and allows reopening it', async ({
+  page,
+}) => {
+  await page.goto('/query-bench/')
+  const guide = page.getByRole('dialog', { name: 'Welcome to QueryBench' })
+  await expect(guide).toBeVisible()
+  await expect(guide.getByText('Quick start')).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('welcome-desktop.png') })
+  await guide.getByRole('button', { name: 'Get started' }).click()
+  await expect(guide).toHaveCount(0)
+  await page.reload()
+  await expect(
+    page.getByRole('button', { name: 'Help', exact: true }),
+  ).toBeVisible()
+  await expect(guide).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 720 })
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  await expect(guide).toBeVisible()
+  await expect(
+    guide.getByRole('heading', { name: 'Welcome to QueryBench' }),
+  ).toBeInViewport()
+  await expect(
+    guide.getByRole('button', { name: 'Close welcome guide' }),
+  ).toBeInViewport()
+  await page.screenshot({ path: test.info().outputPath('welcome-mobile.png') })
+  const getStarted = guide.getByRole('button', { name: 'Get started' })
+  await getStarted.scrollIntoViewIfNeeded()
+  await expect(getStarted).toBeInViewport()
+  await page.keyboard.press('Escape')
+  await expect(guide).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Help', exact: true }),
+  ).toBeFocused()
+})
 
 test('loads the application and actual PGlite production assets', async ({
   page,
@@ -222,7 +258,12 @@ test('detects incorrect candidate query results', async ({ page }) => {
   )
   await runBenchmark(page, { correctness: true, measuredIterations: 1 })
 
-  await expect(page.getByText('Correctness verification')).toBeVisible()
+  await expect(
+    page.getByRole('heading', {
+      name: 'Correctness verification',
+      exact: true,
+    }),
+  ).toBeVisible()
   await expect(page.getByText('failed', { exact: true })).toBeVisible()
   await expect(
     page.getByText(/Original generated dataset · different/),

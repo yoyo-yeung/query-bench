@@ -14,6 +14,7 @@ import {
 import { QueryResults } from './QueryResults'
 import { SchemaExplorer } from './SchemaExplorer'
 import { SqlEditor } from './SqlEditor'
+import { WelcomeGuide } from './WelcomeGuide'
 import { DatasetPanel } from '../../dataset-generation/components/DatasetPanel'
 import { BenchmarkPanel } from '../../benchmarking/components/BenchmarkPanel'
 import { ThemeToggle } from '../../../app/theme'
@@ -277,7 +278,7 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <header className="border-b border-slate-800 bg-slate-950">
-        <div className="flex h-14 items-center justify-between px-4">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 px-4 py-2">
           <div className="flex items-center gap-3">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-cyan-400 text-sm font-bold text-slate-950">
               QB
@@ -289,13 +290,14 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             <a
               href="#benchmark-heading"
               className="text-xs font-medium text-cyan-300 hover:underline"
             >
               Benchmarks
             </a>
+            <WelcomeGuide />
             <ThemeToggle />
             <span
               role="status"
