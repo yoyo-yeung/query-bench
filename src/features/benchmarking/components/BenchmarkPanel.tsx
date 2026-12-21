@@ -13,6 +13,10 @@ import { DatasetService } from '../../dataset-generation/dataset-service'
 import { ExecutionPlanComparison } from '../../execution-plans/components/ExecutionPlanVisualization'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
 import type { DatasetConfig } from '../../dataset-generation/types'
+import {
+  createDefaultCorrectnessConfig,
+  type CorrectnessReport,
+} from '../../correctness/types'
 import { BenchmarkCancelledError, BenchmarkService } from '../benchmark-service'
 import {
   deleteBenchmarkExperiment,
@@ -68,6 +72,18 @@ const DEFAULT_CONFIG: BenchmarkExperimentConfig = {
     analyzeApproved: false,
     allowDestructiveAnalyze: false,
   },
+  correctnessConfig: createDefaultCorrectnessConfig({
+    template: 'e-commerce',
+    recordCount: 100,
+    seed: 42,
+    distribution: 'uniform',
+    skewStrength: 0,
+    timestampStart: '2025-01-01T00:00:00.000Z',
+    timestampEnd: '2025-12-31T23:59:59.000Z',
+    cardinality: 20,
+    batchSize: 250,
+    allowLargeDataset: false,
+  }),
 }
 
 DEFAULT_CONFIG.datasetFingerprint = calculateDatasetFingerprint(
@@ -91,6 +107,16 @@ function downloadBlob(blob: Blob, filename: string): void {
   anchor.download = filename
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+function safeJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, (_, nestedValue) =>
+      typeof nestedValue === 'bigint' ? nestedValue.toString() : nestedValue,
+    )
+  } catch {
+    return String(value)
+  }
 }
 
 export function BenchmarkPanel() {
@@ -136,10 +162,15 @@ export function BenchmarkPanel() {
   ) => {
     setConfig((current) => {
       const datasetConfig = { ...current.datasetConfig, [key]: value }
+      const correctnessCases = createDefaultCorrectnessConfig(datasetConfig)
       return {
         ...current,
         datasetConfig,
         datasetFingerprint: calculateDatasetFingerprint(datasetConfig),
+        correctnessConfig: {
+          ...current.correctnessConfig,
+          testCases: correctnessCases.testCases,
+        },
       }
     })
   }
@@ -475,6 +506,77 @@ export function BenchmarkPanel() {
         </label>
       </div>
 
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <label className="flex items-center gap-2 pt-5 text-xs text-slate-400">
+          <input
+            type="checkbox"
+            checked={config.correctnessConfig.enabled}
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                correctnessConfig: {
+                  ...current.correctnessConfig,
+                  enabled: event.target.checked,
+                },
+              }))
+            }
+            className="accent-cyan-400"
+          />
+          Verify query correctness
+        </label>
+        <label className="text-xs text-slate-400">
+          Comparison semantics
+          <select
+            value={config.correctnessConfig.comparison.mode}
+            disabled={!config.correctnessConfig.enabled}
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                correctnessConfig: {
+                  ...current.correctnessConfig,
+                  comparison: {
+                    ...current.correctnessConfig.comparison,
+                    mode: event.target.value as 'ordered' | 'multiset',
+                  },
+                },
+              }))
+            }
+            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200 disabled:opacity-40"
+          >
+            <option value="multiset">Order-independent multiset</option>
+            <option value="ordered">Ordered rows</option>
+          </select>
+        </label>
+        <label className="text-xs text-slate-400">
+          Floating tolerance
+          <input
+            type="number"
+            min="0"
+            max="1"
+            step="0.000001"
+            value={config.correctnessConfig.comparison.floatingTolerance}
+            disabled={!config.correctnessConfig.enabled}
+            onChange={(event) =>
+              setConfig((current) => ({
+                ...current,
+                correctnessConfig: {
+                  ...current.correctnessConfig,
+                  comparison: {
+                    ...current.correctnessConfig.comparison,
+                    floatingTolerance: Number(event.target.value),
+                  },
+                },
+              }))
+            }
+            className="mt-1 w-full rounded-md border border-slate-700 bg-slate-950 px-2 py-2 text-sm text-slate-200 disabled:opacity-40"
+          />
+        </label>
+      </div>
+      <p className="mt-2 text-[11px] text-slate-500">
+        {config.correctnessConfig.testCases.length} controlled dataset cases ·
+        finite tests do not prove mathematical equivalence
+      </p>
+
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <div>
           <p className="mb-2 text-xs font-medium text-slate-300">
@@ -619,6 +721,7 @@ export function BenchmarkPanel() {
             </div>
             <RawMeasurementsView run={run} />
           </div>
+          <CorrectnessReportView report={run.correctness} />
           <ExecutionPlanComparison
             baseline={run.plans.baseline}
             candidate={run.plans.candidate}
@@ -690,6 +793,10 @@ function BenchmarkSummaryView({ run }: { run: BenchmarkRun }) {
           label="Result mismatches"
           value={String(summary.resultMismatchCount)}
         />
+        <Metric
+          label="Verified improvement"
+          value={summary.candidateVerifiedImprovement ? 'Yes' : 'No'}
+        />
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Metric
@@ -720,6 +827,123 @@ function BenchmarkSummaryView({ run }: { run: BenchmarkRun }) {
         </div>
       ) : null}
     </div>
+  )
+}
+
+function CorrectnessReportView({ report }: { report: CorrectnessReport }) {
+  const statusClass =
+    report.status === 'passed'
+      ? 'text-emerald-300'
+      : report.status === 'failed'
+        ? 'text-red-300'
+        : 'text-amber-300'
+
+  return (
+    <section className="mt-5 border-t border-slate-800 pt-4">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Correctness verification
+        </h3>
+        <span className={`text-xs font-medium ${statusClass}`}>
+          {report.status}
+        </span>
+      </div>
+      <p className="mt-2 text-[11px] leading-5 text-slate-500">
+        {report.limitation}
+      </p>
+      <div className="mt-3 grid gap-2 sm:grid-cols-4">
+        <Metric label="Passed" value={String(report.passedCount)} />
+        <Metric label="Failed" value={String(report.failedCount)} />
+        <Metric label="Inconclusive" value={String(report.inconclusiveCount)} />
+        <Metric label="Unsupported" value={String(report.unsupportedCount)} />
+      </div>
+      {report.testCases.map((testCase) => (
+        <details
+          key={testCase.testCase.id}
+          className="mt-3 rounded-lg border border-slate-800"
+        >
+          <summary className="cursor-pointer px-3 py-2 text-xs text-slate-300">
+            {testCase.testCase.label} · {testCase.status}
+          </summary>
+          <div className="border-t border-slate-800 px-3 py-3 text-[11px] text-slate-500">
+            <p>
+              Dataset: {testCase.testCase.datasetConfig.template} ·{' '}
+              {testCase.testCase.datasetConfig.recordCount} records · seed{' '}
+              {testCase.testCase.datasetConfig.seed}
+            </p>
+            {testCase.reason ? (
+              <p className="mt-2 text-amber-300">{testCase.reason}</p>
+            ) : null}
+            {testCase.baselineError ? (
+              <p className="mt-2 text-red-300">
+                Baseline error: {testCase.baselineError}
+              </p>
+            ) : null}
+            {testCase.candidateError ? (
+              <p className="mt-2 text-red-300">
+                Candidate error: {testCase.candidateError}
+              </p>
+            ) : null}
+            {testCase.comparison ? (
+              <div className="mt-2">
+                <p>
+                  Rows: {testCase.comparison.baselineRowCount} baseline /{' '}
+                  {testCase.comparison.candidateRowCount} candidate
+                </p>
+                <p>
+                  Row count difference: {testCase.comparison.rowCountDifference}
+                </p>
+                <p>
+                  Missing: {testCase.comparison.missingRows.length} ·
+                  Unexpected: {testCase.comparison.unexpectedRows.length} ·
+                  Differing: {testCase.comparison.differingRows.length}
+                </p>
+                {testCase.comparison.columnDifferences.length > 0 ? (
+                  <p>
+                    Schema differences:{' '}
+                    {testCase.comparison.columnDifferences
+                      .map((difference) => difference.column)
+                      .join(', ')}
+                  </p>
+                ) : null}
+                {testCase.comparison.missingRows.length > 0 ? (
+                  <p className="mt-2">
+                    Missing rows:{' '}
+                    {testCase.comparison.missingRows
+                      .slice(0, 3)
+                      .map((row) => safeJson(row.baselineRow ?? {}))
+                      .join(' · ')}
+                  </p>
+                ) : null}
+                {testCase.comparison.unexpectedRows.length > 0 ? (
+                  <p className="mt-2">
+                    Unexpected rows:{' '}
+                    {testCase.comparison.unexpectedRows
+                      .slice(0, 3)
+                      .map((row) => safeJson(row.candidateRow ?? {}))
+                      .join(' · ')}
+                  </p>
+                ) : null}
+                {testCase.comparison.differingRows.length > 0 ? (
+                  <p className="mt-2">
+                    Differing values:{' '}
+                    {testCase.comparison.differingRows
+                      .slice(0, 3)
+                      .flatMap((row) =>
+                        row.valueDifferences.map(
+                          (difference) =>
+                            `${difference.column}: ${String(difference.baselineValue)} → ${String(difference.candidateValue)}`,
+                        ),
+                      )
+                      .join(' · ')}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </details>
+      ))}
+    </section>
   )
 }
 

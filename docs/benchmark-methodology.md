@@ -81,6 +81,25 @@ iteration. Mismatches are counted and displayed. Query result verification
 does not prove semantic equivalence for all possible SQL behavior; it compares
 the returned rows for the executed experiment.
 
+## Controlled correctness verification
+
+The benchmark can run a finite correctness suite against the baseline and
+candidate queries. Each test case restores an equivalent dataset state,
+applies variant setup SQL, and executes a supported read-only query.
+
+The suite includes original, empty, small, duplicate-value, NULL-value,
+skewed, and multiple-seed datasets. Results use ordered or duplicate-aware
+multiset semantics.
+
+Correctness reports distinguish equivalent, different, incompatible-schema,
+query-failure, inconclusive, and unsupported outcomes. Truncated result
+previews are inconclusive. Known nondeterministic operations are unsupported.
+
+A passing finite suite does not prove mathematical equivalence for every
+possible database. A candidate is labelled a verified improvement only when
+the benchmark has no failures, correctness passes, all measured samples are
+valid, and the candidate mean is lower.
+
 ## Execution plan instrumentation
 
 The benchmark run can capture an estimated plan for each variant using

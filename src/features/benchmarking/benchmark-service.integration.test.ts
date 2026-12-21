@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { DatasetService } from '../dataset-generation/dataset-service'
+import { createDefaultCorrectnessConfig } from '../correctness/types'
 import { calculateDatasetFingerprint } from '../dataset-generation/generation'
 import { generateDatasetBatch } from '../dataset-generation/generation'
 import type {
@@ -130,6 +131,10 @@ describe('BenchmarkService with PGlite', () => {
       },
       methodologyVersion: BENCHMARK_METHODOLOGY_VERSION,
       alternateExecutionOrder: true,
+      correctnessConfig: {
+        ...createDefaultCorrectnessConfig(datasetConfig),
+        testCases: [createDefaultCorrectnessConfig(datasetConfig).testCases[0]],
+      },
     })
 
     const run = await service.run(config)
@@ -141,5 +146,6 @@ describe('BenchmarkService with PGlite', () => {
     expect(run.summary.candidate.validCount).toBe(3)
     expect(run.summary.resultMismatchCount).toBe(0)
     expect(run.failures).toHaveLength(0)
+    expect(run.correctness.status).toBe('passed')
   })
 })

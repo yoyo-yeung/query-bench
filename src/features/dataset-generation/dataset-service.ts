@@ -148,7 +148,33 @@ export class DatasetService {
         `Unknown table "${tableName}" for ${config.template}.`,
       )
     }
+
     return generateDatasetBatch(config, tableName, 0, Math.min(limit, 100))
+  }
+
+  async prepareEmpty(input: DatasetConfig): Promise<DatasetGenerationResult> {
+    const config = DatasetConfigSchema.parse(input)
+    const start = performance.now()
+    const template = DATASET_TEMPLATES[config.template]
+    const rowCounts: DatasetRowCounts = {}
+
+    await this.database.reset()
+    for (const statement of template.schemaSql) {
+      await this.database.execute(statement, {
+        timeoutMs: 30_000,
+        maxRows: 1,
+      })
+    }
+    for (const table of template.tables) {
+      rowCounts[table.name] = 0
+    }
+
+    return {
+      config,
+      fingerprint: calculateDatasetFingerprint(config),
+      rowCounts,
+      durationMs: performance.now() - start,
+    }
   }
 
   async exportDataset(

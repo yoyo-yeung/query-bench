@@ -9,6 +9,11 @@ import {
   PlanCollectionConfigSchema,
   type PlanCollectionConfig,
 } from '../execution-plans/types'
+import {
+  CorrectnessConfigSchema,
+  CorrectnessReportSchema,
+  type CorrectnessConfig,
+} from '../correctness/types'
 
 export const PGLITE_ENGINE_VERSION = '0.6.3'
 export const BENCHMARK_METHODOLOGY_VERSION = 1
@@ -43,6 +48,14 @@ export const BenchmarkExperimentConfigSchema = z
       analyzeApproved: false,
       allowDestructiveAnalyze: false,
     }),
+    correctnessConfig: CorrectnessConfigSchema.default({
+      enabled: false,
+      comparison: {
+        mode: 'multiset',
+        floatingTolerance: 0,
+      },
+      testCases: [],
+    }),
   })
   .superRefine((config, context) => {
     if (
@@ -74,6 +87,7 @@ export type BenchmarkExperimentConfig = z.infer<
 >
 
 export type BenchmarkPlanCollectionConfig = PlanCollectionConfig
+export type BenchmarkCorrectnessConfig = CorrectnessConfig
 
 export const BenchmarkVariantSchema = z.enum(['baseline', 'candidate'])
 
@@ -139,6 +153,7 @@ export const BenchmarkSummarySchema = z.object({
   resultMismatchCount: z.number().int().nonnegative(),
   baselinePreparation: BenchmarkVariantPreparationSchema,
   candidatePreparation: BenchmarkVariantPreparationSchema,
+  candidateVerifiedImprovement: z.boolean(),
 })
 
 export type BenchmarkSummary = z.infer<typeof BenchmarkSummarySchema>
@@ -155,6 +170,7 @@ export const BenchmarkRunSchema = z.object({
     baseline: ExecutionPlanSchema.nullable(),
     candidate: ExecutionPlanSchema.nullable(),
   }),
+  correctness: CorrectnessReportSchema,
   environment: z.object({
     browser: z.string(),
     userAgent: z.string(),

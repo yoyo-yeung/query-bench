@@ -20,6 +20,8 @@ is static; no runtime server or hosted database is required.
 - `src/features/benchmarking`: benchmark runs, repetitions, and result
   collection, statistics, persistence, and UI.
 - `src/features/execution-plans`: plan parsing and visualization.
+- `src/features/correctness`: result comparison and controlled correctness
+  verification.
 - `src/features/experiment-persistence`: IndexedDB schemas and experiment
   persistence.
 - `src/features/statistical-analysis`: deterministic descriptive statistics
@@ -120,12 +122,33 @@ unless approval is present and rejects destructive statements unless
 destructive approval is also present. Instrumentation plans are stored
 separate from regular benchmark measurements.
 
+## Correctness verification model
+
+`ResultComparisonService` compares complete `QueryResult` values without
+using simple sets. Ordered mode compares row positions. Multiset mode preserves
+duplicate multiplicity while ignoring row order.
+
+Column names and PostgreSQL data type IDs are checked before row comparison.
+Numeric values use exact decimal parsing. Float columns can use a configured
+absolute tolerance. Date/timestamp values are normalized to ISO UTC. JSON
+objects are key-sorted for comparison.
+
+`CorrectnessVerificationService` restores equivalent baseline/candidate
+dataset states, applies variant setup SQL, executes only supported read-only
+queries, and compares complete results. It rejects known nondeterministic
+operations and reports truncated results as inconclusive.
+
+Correctness reports are stored with benchmark runs. A candidate can be labelled
+a verified improvement only when benchmark failures are absent, correctness
+passes, all measured samples are valid, and the candidate mean is lower.
+
 ## Data and state
 
 - Zustand holds shared UI and experiment state.
 - IndexedDB stores durable SQL experiments, query history, and dataset
   configurations.
 - Benchmark persistence is implemented through the benchmark feature.
+- Correctness reports are persisted with benchmark experiments.
 - Browser storage is the source of truth for all experiment data.
 - No application data is sent to a remote service.
 

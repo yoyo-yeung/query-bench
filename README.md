@@ -20,6 +20,7 @@ benchmarking. Execution-plan visualization remains planned.
 - IndexedDB persistence for saved SQL experiments
 - Deterministic synthetic datasets with seeded generation
 - Controlled baseline/candidate SQL benchmarking
+- Automated query correctness verification
 - PostgreSQL execution plan parsing, comparison, and visualization
 - Deterministic, reproducible behavior
 - Real benchmark measurements only
@@ -105,6 +106,22 @@ using independent PGlite database workers. It:
 See [Benchmark methodology](docs/benchmark-methodology.md) for experimental
 design, known limitations, and interpretation guidance.
 
+## Correctness verification
+
+Benchmarks can verify baseline/candidate results across original, empty,
+small, duplicate-value, NULL-value, skewed, and multiple-seed datasets.
+
+Ordered and duplicate-aware multiset comparison modes are supported.
+Column compatibility, exact numeric precision, date/timestamp normalization,
+NULL handling, and configurable floating-point tolerance are included.
+
+Only supported read-only statements are compared automatically. Known
+nondeterministic operations are excluded. Truncated results are reported as
+inconclusive.
+
+See [Correctness verification](docs/correctness-verification.md) for
+normalization, tolerance, safety, limitations, and reporting details.
+
 ## Execution plan analysis
 
 The benchmark workspace captures PostgreSQL `EXPLAIN (FORMAT JSON)` plans and,
@@ -151,6 +168,7 @@ GitHub Pages can serve the production build under its repository subpath.
 - [Architecture](docs/architecture.md)
 - [Dataset templates](docs/datasets.md)
 - [Benchmark methodology](docs/benchmark-methodology.md)
+- [Correctness verification](docs/correctness-verification.md)
 - [Execution plan analysis](docs/execution-plan-analysis.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)

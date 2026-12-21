@@ -18,6 +18,8 @@ import {
 import { summarizeMeasurements } from './statistics'
 import { ExecutionPlanService } from '../execution-plans/plan-service'
 import type { ExecutionPlan } from '../execution-plans/types'
+import { CorrectnessVerificationService } from '../correctness/correctness-verification-service'
+import type { CorrectnessReport } from '../correctness/types'
 
 export class BenchmarkCancelledError extends Error {
   constructor() {
@@ -49,6 +51,7 @@ export type BenchmarkServiceOptions = {
 export class BenchmarkService {
   private readonly baseline: VariantRuntime
   private readonly candidate: VariantRuntime
+  private readonly correctnessService: CorrectnessVerificationService
 
   constructor(options: BenchmarkServiceOptions) {
     this.baseline = {
@@ -63,6 +66,12 @@ export class BenchmarkService {
       datasetService: options.candidateDatasetService,
       planService: new ExecutionPlanService(options.candidateDatabase),
     }
+    this.correctnessService = new CorrectnessVerificationService({
+      baselineDatabase: options.baselineDatabase,
+      candidateDatabase: options.candidateDatabase,
+      baselineDatasetService: options.baselineDatasetService,
+      candidateDatasetService: options.candidateDatasetService,
+    })
   }
 
   async run(
@@ -144,11 +153,13 @@ export class BenchmarkService {
 
       rawMeasurements.push(...measuredMeasurements)
       const plans = await this.capturePlans(config, options, failures)
+      const correctness = await this.captureCorrectness(config, options)
       const summary = createSummary(
         rawMeasurements,
         baselinePreparation.preparation,
         candidatePreparation.preparation,
         failures,
+        correctness,
       )
       options.onProgress?.({
         phase: 'complete',
@@ -167,6 +178,7 @@ export class BenchmarkService {
         failures,
         summary,
         plans,
+        correctness,
         environment: getEnvironment(),
       }
     } catch (error) {
@@ -175,6 +187,53 @@ export class BenchmarkService {
     } finally {
       options.signal?.removeEventListener('abort', abort)
     }
+  }
+
+  private async captureCorrectness(
+    config: BenchmarkExperimentConfig,
+    options: BenchmarkRunOptions,
+  ): Promise<CorrectnessReport> {
+    if (!config.correctnessConfig.enabled) {
+      return {
+        status: 'not-configured',
+        configuredTestCount: 0,
+        passedCount: 0,
+        failedCount: 0,
+        inconclusiveCount: 0,
+        unsupportedCount: 0,
+        testCases: [],
+        completedAt: new Date().toISOString(),
+        limitation:
+          'Correctness verification was not configured for this benchmark.',
+      }
+    }
+
+    options.onProgress?.({
+      phase: 'complete',
+      completed: 0,
+      total: config.correctnessConfig.testCases.length,
+      percent: 0,
+      message: 'Verifying query correctness',
+    })
+    return this.correctnessService.verify(
+      config.correctnessConfig,
+      config.baselineSql,
+      config.candidateSql,
+      config.baselineSetupSql,
+      config.candidateSetupSql,
+      {
+        signal: options.signal,
+        timeoutMs: config.executionLimits.queryTimeoutMs,
+        onProgress: (completed, total, label) =>
+          options.onProgress?.({
+            phase: 'complete',
+            completed,
+            total,
+            percent: Math.round((completed / total) * 100),
+            message: `Correctness: ${label}`,
+          }),
+      },
+    )
   }
 
   private async capturePlans(
@@ -434,6 +493,7 @@ function createSummary(
   baselinePreparation: BenchmarkVariantPreparation,
   candidatePreparation: BenchmarkVariantPreparation,
   failures: BenchmarkFailure[],
+  correctness: CorrectnessReport,
 ): BenchmarkSummary {
   const statistics = summarizeMeasurements(measurements)
   const baselineFailures = failures.filter(
@@ -486,6 +546,14 @@ function createSummary(
     resultMismatchCount,
     baselinePreparation,
     candidatePreparation,
+    candidateVerifiedImprovement:
+      failures.length === 0 &&
+      correctness.status === 'passed' &&
+      statistics.baseline.validCount === statistics.baseline.sampleCount &&
+      statistics.candidate.validCount === statistics.candidate.sampleCount &&
+      statistics.baseline.meanMs !== null &&
+      statistics.candidate.meanMs !== null &&
+      statistics.candidate.meanMs < statistics.baseline.meanMs,
   }
 }
 

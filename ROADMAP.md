@@ -40,6 +40,10 @@
 - Summary statistics and comparison charts
 - IndexedDB experiment persistence
 - JSON and CSV export
+- Controlled result correctness verification
+- Duplicate-aware multiset and ordered comparison
+- Exact numeric and normalized date/timestamp handling
+- Read-only and nondeterministic query safeguards
 
 ## Phase 5: Analysis and visualization — complete
 
