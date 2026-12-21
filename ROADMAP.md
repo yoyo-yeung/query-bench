@@ -18,13 +18,16 @@
 - In-memory database reset
 - IndexedDB experiment persistence
 
-## Phase 3: Dataset generation
+## Phase 3: Dataset generation — complete
 
-- Reproducible dataset specifications
-- PostgreSQL data generation workflows
-- Dataset previews and size controls
-- Deterministic seed handling
-- Saved dataset definitions and reproducibility metadata
+- E-commerce, inventory, and event analytics templates
+- Reproducible seeded generation and deterministic fingerprints
+- Uniform and skewed distributions
+- Timestamp ranges and value cardinality
+- Batched worker generation with progress and cancellation
+- Schema previews, row counts, and conservative size presets
+- IndexedDB configuration persistence and regeneration
+- JSON dataset and CSV table import/export
 
 ## Phase 4: Benchmarking
 

@@ -14,6 +14,7 @@ import {
 import { QueryResults } from './QueryResults'
 import { SchemaExplorer } from './SchemaExplorer'
 import { SqlEditor } from './SqlEditor'
+import { DatasetPanel } from '../../dataset-generation/components/DatasetPanel'
 
 type QueryHistoryEntry = {
   sql: string
@@ -398,6 +399,10 @@ export function SqlWorkspace({ engine: engineProp }: SqlWorkspaceProps) {
         </section>
 
         <aside className="border-t border-slate-800 bg-slate-950 lg:border-l lg:border-t-0">
+          <DatasetPanel
+            engine={engine}
+            onGenerated={() => void refreshSchema()}
+          />
           <section aria-labelledby="analysis-heading">
             <h2
               id="analysis-heading"

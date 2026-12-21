@@ -5,9 +5,9 @@ benchmarking laboratory. It is designed for developers who want to generate
 datasets, execute SQL, compare query performance, investigate execution plans,
 and verify that optimizations preserve query results.
 
-QueryBench currently includes a browser PostgreSQL engine and interactive SQL
-workspace. Dataset generation, benchmark comparison, and plan visualization
-remain planned.
+QueryBench includes a browser PostgreSQL engine, interactive SQL workspace,
+and configurable synthetic dataset generation. Benchmark comparison and plan
+visualization remain planned.
 
 ## Principles
 
@@ -18,6 +18,7 @@ remain planned.
 - Web Worker execution for expensive database operations
 - PGlite PostgreSQL queries with configurable timeout and result limits
 - IndexedDB persistence for saved SQL experiments
+- Deterministic synthetic datasets with seeded generation
 - Deterministic, reproducible behavior
 - Real benchmark measurements only
 
@@ -62,6 +63,26 @@ Database operations run in a worker, so the main UI thread remains responsive.
 The database is temporary and in-memory. It is reset when the page reloads
 unless a SQL experiment is saved in browser storage.
 
+## Dataset generation
+
+The dataset panel can generate reproducible relational data for:
+
+- E-commerce: customers, products, orders, and order items
+- Inventory: products, warehouses, suppliers, and stock movements
+- Event analytics: users, sessions, and events
+
+Each template includes PostgreSQL DDL, primary and foreign keys, row-count
+rules, timestamp ranges, cardinality controls, uniform/skewed distributions,
+and benchmark scenarios. Generation runs in a dedicated worker and loads data
+to PGlite in batches. Generation can be cancelled and reports progress.
+
+Configurations can be saved to IndexedDB and regenerated from the saved
+configuration. Full datasets can be exported as JSON or individual tables as
+CSV. JSON and CSV files can be imported back into the experimental database.
+
+See [Dataset templates and methodology](docs/datasets.md) for schema and
+generation details.
+
 ## Commands
 
 ```sh
@@ -91,5 +112,6 @@ GitHub Pages can serve the production build under its repository subpath.
 ## Documentation
 
 - [Architecture](docs/architecture.md)
+- [Dataset templates](docs/datasets.md)
 - [Roadmap](ROADMAP.md)
 - [Agent guidance](AGENTS.md)

@@ -15,7 +15,7 @@ is static; no runtime server or hosted database is required.
 - `src/app`: application composition and top-level providers.
 - `src/features/workbench`: responsive application shell and workspace UI.
 - `src/features/dataset-generation`: reproducible dataset specifications and
-  generation orchestration.
+  generation orchestration, worker protocols, persistence, and UI.
 - `src/features/sql-execution`: database execution API and worker boundaries.
 - `src/features/benchmarking`: benchmark runs, repetitions, and result
   collection.
@@ -53,11 +53,34 @@ detail, hint, and position where available.
 The sample database is loaded by executing a sequence of DDL and DML statements
 against the temporary database.
 
+## Dataset generation model
+
+`DatasetService` is UI-independent and accepts the existing database engine API.
+It validates configurations with Zod, resets the temporary database, creates
+the selected template schema, and loads generated rows through the database
+engine in configurable batches.
+
+A dedicated dataset worker generates rows. The service requests batches by
+table and offset, which keeps large row arrays out of the main browser thread.
+Abort signals terminate the generation worker and cancel any active database
+request. The database engine then recovers by replacing its worker.
+
+Generation uses a row-level seeded PRNG. The seed, table name, and row index
+determine the random stream, so changing batch size does not change generated
+values. The dataset fingerprint is derived from the template version and
+configuration, and is checked when JSON datasets are imported.
+
+Dataset configurations are stored in IndexedDB. JSON exports contain the
+configuration, fingerprint, and every table. CSV exports contain one selected
+table. JSON imports restore all tables; CSV imports create a selected table
+without foreign-key constraints for a clean standalone import.
+
 ## Data and state
 
 - Zustand holds shared UI and experiment state.
-- IndexedDB stores durable SQL experiments and query history.
-- Dataset and benchmark persistence will be added with those features.
+- IndexedDB stores durable SQL experiments, query history, and dataset
+  configurations.
+- Benchmark persistence will be added with the benchmark feature.
 - Browser storage is the source of truth for all experiment data.
 - No application data is sent to a remote service.
 
