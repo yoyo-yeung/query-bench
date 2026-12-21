@@ -72,6 +72,7 @@ describe('CorrectnessVerificationService', () => {
     ).toBe(true)
     expect(isSupportedReadOnlyQuery('DELETE FROM products')).toBe(false)
     expect(isNondeterministicQuery('SELECT random()')).toBe(true)
+    expect(isNondeterministicQuery('SELECT pg_catalog."random"()')).toBe(true)
     expect(isNondeterministicQuery('SELECT now()')).toBe(true)
     expect(isNondeterministicQuery('SELECT current_timestamp')).toBe(true)
   })

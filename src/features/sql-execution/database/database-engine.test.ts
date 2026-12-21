@@ -170,6 +170,26 @@ describe('DatabaseEngine', () => {
     engine.dispose()
   })
 
+  it('coalesces repeated cancellation while the replacement initializes', async () => {
+    const { factory, workers } = createWorkerFactory(true)
+    const engine = new DatabaseEngine(factory)
+    const execution = engine.execute('HANG')
+    const rejected = expect(execution).rejects.toThrow(/cancelled/)
+    await vi.waitFor(() =>
+      expect(
+        workers[0].posted.some((request) => request.type === 'query'),
+      ).toBe(true),
+    )
+    await Promise.all([engine.cancel(), engine.cancel(), engine.cancel()])
+    await rejected
+    expect(workers).toHaveLength(2)
+    await engine.initialize()
+    expect(
+      workers[1].posted.filter((request) => request.type === 'init'),
+    ).toHaveLength(1)
+    engine.dispose()
+  })
+
   it('rejects every queued request when a timeout resets the worker', async () => {
     const { factory } = createWorkerFactory(true)
     const engine = new DatabaseEngine(factory)

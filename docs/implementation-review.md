@@ -244,3 +244,139 @@ portfolio preview within the stated limitations. Public production deployment sh
 limitations above and a licence choice. Prioritize bounded result retrieval,
 atomic imports and broader browser QA before advertising large-scale or
 production-grade benchmarking.
+
+## Independent final review — 21 December 2026
+
+This second review began from a clean working tree and inspected the actual
+implementation, including the worker protocols, PostgreSQL result parsers,
+benchmark orchestration, comparison and statistical routines, dataset loading,
+IndexedDB storage, OpenRouter request construction, and the production Pages
+workflow. The original review above is retained as historical evidence. Its
+release assessment and methodology version describe the earlier implementation.
+
+### Verified findings and targeted changes
+
+| Priority | Independently verified finding                                                                                                                                                                                                                               | Change and regression evidence                                                                                                                                                                                                                                  |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| High     | Real PGlite queries returned identical JavaScript arrays for `'[0:1]={1,2}'::int[]` and `ARRAY[1,2]`, despite different PostgreSQL lower bounds. Timestamp arrays containing microseconds 1 and 2 also decoded to the same millisecond.                      | Comparison and benchmark queries preserve PostgreSQL output text for types with potentially lossy composite parsers. Real PGlite regression tests exercise both comparison modes. Normal workspace queries retain their ordinary decoding.                      |
+| High     | The ordered float comparator divided a decimal coefficient by `10 ** scale`. For `Number.MIN_VALUE` this denominator is infinity, so the difference from zero was reported as zero.                                                                          | Compare scaled integer coefficients directly against the absolute tolerance. Added a subnormal regression.                                                                                                                                                      |
+| High     | The SQL plan guard only classified text. A SELECT calling a function that deletes rows can evade the text check during EXPLAIN ANALYZE.                                                                                                                      | Run analyzed plans in a PostgreSQL read-only transaction unless destructive analysis is explicitly approved. Real PGlite regression creates a mutating function, verifies the rejection, and checks that the original rows remain.                              |
+| High     | Worker errors and invalid worker responses during measurement trigger worker replacement, but only timeout errors previously stopped the benchmark. Later iterations could run against lost state.                                                           | Distinguish worker-reset errors from ordinary SQL errors and abort warm-up or measurement when a reset is reported. Added an orchestration regression.                                                                                                          |
+| Medium   | A candidate mean of zero produced a nominal -100% change, even though the browser timer could simply lack resolution. The summary accepted unequal sample counts.                                                                                            | Withhold both comparative metrics for zero means or unbalanced samples. Regression tests cover both conditions.                                                                                                                                                 |
+| Medium   | Measurement row count reflected the preview length. Two truncated results with different total row counts could have no detected mismatch. Any positive floating tolerance bypassed all measured fingerprint mismatches when awarding the improvement label. | Store known full counts, omit unknown truncated counts, compare known counts and withhold the improvement label on measured mismatches. Fingerprints distinguish nonfinite numeric values from NULL. The metric label now describes measured result mismatches. |
+| Medium   | Missing decoded fields could compare equivalent. The nondeterministic-query filter removed quoted function identifiers, missing calls such as `pg_catalog."random"()`.                                                                                       | Missing fields yield inconclusive results, and the nondeterminism filter retains quoted identifiers. Focused regressions cover both.                                                                                                                            |
+| Medium   | Timestamp-without-time-zone comparison used local JavaScript date parsing. With TZ=America/New_York, 2025-03-09 02:30 and 03:30 both parsed to 07:30 UTC. Cancellation between preparation stages could launch another SQL operation.                        | Parse ordinary timezone-less timestamp text on a fixed timeline, check cancellation across correctness preparation stages and empty dataset loading, and check before benchmark setup and reporting completed generation.                                       |
+
+A further lifecycle regression test exercises simultaneous cancellation calls. The benchmark, correctness and dataset services can all observe the same abort signal. Previously a second cancellation could reject the replacement worker's initialization request, causing recovery to fail and a detached promise to reject. Cancellation now joins the in-progress recovery and the abort listeners handle recovery rejection.
+
+Methodology version 3 identifies these changes. Earlier saved measurements
+remain available, with a re-run required for the verified-improvement display.
+The benchmark and correctness methodology documents were updated.
+
+### Independent validation and scope
+
+The statistical formula inspection confirmed that the arithmetic mean,
+median, sample standard deviation (denominator n-1), and linearly interpolated
+95th percentile are appropriate descriptive statistics for the bounded measured
+sample set. The browser benchmark test was strengthened to recalculate these
+quantities independently from exported raw observations, check the ratio and
+check the improvement flag. The execution-order test now asserts the complete
+warm-up and alternating measured sequence, rather than only its first call.
+
+The OpenRouter UI constructs its schema from the configured synthetic template.
+The client builds the request from the approved baseline SQL and this schema,
+with model discovery initiated by the user. No other application network
+destination or direct application-code eval or HTML injection sink was found
+in the source search. The locked dependency audit independently returned zero
+known advisories. This does not cover unknown vulnerabilities or future
+dependency updates. No authenticated OpenRouter request was made.
+
+The Pages workflow builds and uploads only the Vite dist directory, and
+the production HTML uses /query-bench/ asset URLs. The inspected build includes
+the database, dataset and editor workers, PGlite WASM and data assets, and
+the lazy plan visualization. The entry remains approximately 4.72 MB minified
+and 1.24 MB gzip. Third-party PGlite eval and node:module externalization,
+React compiler directives and large chunk warnings remain visible in build
+output. No dependency, backend or deployment configuration changes were needed.
+
+### Remaining limitations after the independent changes
+
+- A passing finite correctness suite and a lower observed mean support only the
+  tested experiment. SQL equivalence for arbitrary datasets and statistical
+  significance are not established. Fingerprints are diagnostic 32-bit hashes,
+  and distinct textual representations of equivalent values can conservatively
+  suppress improvement labels.
+- The SQL text filter is heuristic. Unknown volatile functions, session-setting
+  differences, SQL ordering without a deterministic order, temporary objects,
+  and user-authored setup can affect repeatability. PostgreSQL read-only
+  transactions restrict persistent database mutations but are not a sandbox
+  for arbitrary SQL function behavior.
+- Worker isolation does not bound the memory used by materialized PGlite
+  responses. Correctness comparisons and import parsing still occupy the main
+  thread. No heap profiling or cross-browser performance study was conducted.
+  A worker failure reported during a pending measured request aborts that run.
+  Failures between pending requests and browser-wide resource exhaustion were
+  not independently simulated.
+- Configuration fingerprints do not authenticate dataset contents. Import
+  atomicity, persistent live database snapshots, CSV dialect edge cases and
+  larger workload QA remain limitations. Query setup can intentionally change
+  database contents, which the user must account for in experiment design.
+- GitHub Pages settings and the public deployed URL were not accessed. Live
+  authenticated OpenRouter behavior, Firefox/Safari and full accessibility
+  remain unverified.
+
+### Independently measured production browser results
+
+The category-index experiment was repeated with the same seed 42, configuration
+fingerprint dset-6df2dcab, 100 base records, zero warm-ups, three measured
+iterations per variant and alternating order. Both runs used bundled PGlite
+0.6.3 in Chromium 161.0.8219.4 reporting four logical threads. Values below
+are milliseconds rounded to three decimals. Each set of three observations is
+listed in sorted order.
+
+| Build                | Variant   | Samples             |  Mean | Median | Sample SD |   P95 |
+| -------------------- | --------- | ------------------- | ----: | -----: | --------: | ----: |
+| Earlier review build | Baseline  | 0.300, 0.400, 1.500 | 0.733 |  0.400 |     0.666 | 1.390 |
+| Earlier review build | Candidate | 0.400, 0.400, 3.000 | 1.267 |  0.400 |     1.501 | 2.740 |
+| Final build          | Baseline  | 0.400, 0.400, 1.600 | 0.800 |  0.400 |     0.693 | 1.480 |
+| Final build          | Candidate | 0.500, 0.600, 0.800 | 0.633 |  0.600 |     0.153 | 0.780 |
+
+Each run passed eight correctness cases and recorded zero failures. The first
+observed speedup was 0.579x (+72.73% change) and the improvement flag was false.
+The final observed speedup was 1.263x (-20.83% change) and the flag was true.
+The final browser test independently recalculated mean, median, sample standard
+deviation, percentile and speedup from the exported raw observations and checked
+the improvement flag. These opposite outcomes illustrate how three samples with
+no warm-ups can be sensitive to timer precision and runtime variation. The
+verified-improvement flag describes correctness and observed performance under
+the configured conditions. It does not establish a repeatable speedup or
+statistical significance.
+
+Final build inspection resolved both HTML asset references to existing files.
+Vite reported 4,715.58 kB minified entry JS (1,238.27 kB gzip), 167.08 kB entry
+CSS, 677.79 kB database worker, 9,465.58 kB PGlite WASM and 6,298.04 kB PGlite
+data. The measured size difference from the preceding review is small.
+
+### Final independent automated checks
+
+| Check                                                       | Observed result                                                        |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------- |
+| TypeScript                                                  | Passed                                                                 |
+| ESLint                                                      | Passed                                                                 |
+| Vitest                                                      | 20 files, 80 tests passed                                              |
+| Timezone-sensitive correctness test file (America/New_York) | 14 tests passed                                                        |
+| Prettier                                                    | Passed                                                                 |
+| npm advisory audit                                          | Zero known vulnerabilities in the locked dependencies                  |
+| Vite production build                                       | Passed, with the third-party warnings described above                  |
+| Chromium production E2E                                     | All 12 passed, 2.3 minutes; earlier independent run also passed all 12 |
+| Production HTML and worker/WASM/data artifact inspection    | Referenced files present, static /query-bench/ subpath exercised       |
+
+The initial sandboxed port and registry attempts were denied. Approved local
+preview and registry calls completed successfully. The test-generated screenshot
+change was restored to avoid unrelated documentation-image churn.
+
+The final implementation remains entirely client-side and suitable for a
+GitHub Pages portfolio deployment under the documented limitations. The
+independently reproduced timing variability, composite decoding issues and
+worker cancellation behavior justify the targeted fixes and continued caution
+when interpreting benchmark results.

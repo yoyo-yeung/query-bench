@@ -41,6 +41,7 @@ export class ExecutionPlanService {
     const result = await this.database.execute(explainSql, {
       timeoutMs,
       maxRows: 1,
+      readOnly: config.mode === 'analyzed' && !config.allowDestructiveAnalyze,
     })
     return parseExecutionPlanQueryResult(result, sql, config.mode)
   }

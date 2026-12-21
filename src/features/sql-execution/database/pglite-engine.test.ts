@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, describe, expect, it } from 'vitest'
+import { ResultComparisonService } from '../../correctness/result-comparison'
 import { PGliteEngine } from './pglite-engine'
 
 describe('PGliteEngine', () => {
@@ -91,6 +92,42 @@ describe('PGliteEngine', () => {
     expect(result.rows[0].count).toBe(0)
     expect(result.rows[0].instant).toContain('000001')
     expect(result.rows[0].payload).toContain('9007199254740993')
+  })
+
+  it('distinguishes array bounds and nested timestamp precision in real results', async () => {
+    const engine = new PGliteEngine()
+    engines.push(engine)
+    const comparison = new ResultComparisonService()
+    for (const [left, right] of [
+      ["'[0:1]={1,2}'::int[]", 'ARRAY[1,2]'],
+      [
+        "ARRAY['2025-01-01 00:00:00.000001'::timestamp]",
+        "ARRAY['2025-01-01 00:00:00.000002'::timestamp]",
+      ],
+    ]) {
+      const baseline = await engine.execute(
+        'SELECT ' + left + ' AS value',
+        undefined,
+        1,
+        true,
+        true,
+      )
+      const candidate = await engine.execute(
+        'SELECT ' + right + ' AS value',
+        undefined,
+        1,
+        true,
+        true,
+      )
+      for (const mode of ['ordered', 'multiset'] as const) {
+        expect(
+          comparison.compare(baseline, candidate, {
+            mode,
+            floatingTolerance: 0,
+          }).status,
+        ).toBe('different')
+      }
+    }
   })
 
   it('reports invalid SQL and resets the in-memory database', async () => {

@@ -28,14 +28,24 @@ export class PGliteEngine {
     preserveJson = false,
   ): Promise<QueryResult> {
     const database = await this.ensureDatabase()
+    // Keep PostgreSQL's text representation for decoded composite types.
+    // Array decoding loses lower bounds and can round nested timestamps/JSON.
+    const scalarTypes = new Set([
+      16, 17, 20, 21, 23, 25, 26, 700, 701, 1042, 1043, 1700,
+    ])
+    const comparisonParsers = preserveJson
+      ? Object.fromEntries(
+          Object.keys(database.parsers)
+            .filter((oid) => !scalarTypes.has(Number(oid)))
+            .map((oid) => [oid, (value: string) => value]),
+        )
+      : {}
     const queryOptions = {
       parsers: {
         1082: (value: string) => value,
         1114: (value: string) => value,
         1184: (value: string) => value,
-        ...(preserveJson
-          ? { 114: (value: string) => value, 3802: (value: string) => value }
-          : {}),
+        ...comparisonParsers,
       },
     }
     const execute = async (connection: Pick<PGlite, 'query'>) => {

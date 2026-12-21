@@ -72,7 +72,9 @@ export class DatabaseEngineError extends Error {
   }
 }
 
-export class QueryTimeoutError extends DatabaseEngineError {
+export class DatabaseResetError extends DatabaseEngineError {}
+
+export class QueryTimeoutError extends DatabaseResetError {
   constructor(timeoutMs: number) {
     super(`Query exceeded the ${timeoutMs} ms timeout.`)
     this.name = 'QueryTimeoutError'
@@ -185,6 +187,10 @@ export class DatabaseEngine implements DatabaseEngineApi {
   }
 
   async cancel(requestId?: string): Promise<void> {
+    // Multiple abort listeners may cancel the same operation. Let the
+    // replacement worker finish initializing without cancelling its init.
+    if (this.recoveryPromise) return this.recoveryPromise
+
     const pendingIds =
       requestId === undefined
         ? [...this.pending.keys()]
@@ -234,7 +240,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
           this.pending.delete(requestId)
           reject(new QueryTimeoutError(timeoutMs))
           this.rejectAll(
-            new DatabaseEngineError(
+            new DatabaseResetError(
               'The database worker was reset after a timeout.',
             ),
           )
@@ -272,7 +278,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
     })
     worker.addEventListener('error', (event) => {
       if (this.worker !== worker) return
-      const error = new DatabaseEngineError(
+      const error = new DatabaseResetError(
         event.message || 'The database worker failed.',
       )
       this.rejectAll(error)
@@ -291,7 +297,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
     const parsed = WorkerResponseSchema.safeParse(data)
     if (!parsed.success) {
       this.rejectAll(
-        new DatabaseEngineError(
+        new DatabaseResetError(
           'The database worker returned an invalid response.',
         ),
       )
@@ -336,7 +342,7 @@ export class DatabaseEngine implements DatabaseEngineApi {
     if (this.recoveryPromise) return this.recoveryPromise
 
     this.recoveryPromise = (async () => {
-      this.rejectAll(new DatabaseEngineError('The database worker was reset.'))
+      this.rejectAll(new DatabaseResetError('The database worker was reset.'))
       this.initializationPromise = null
       this.terminateWorker()
       await this.initialize()

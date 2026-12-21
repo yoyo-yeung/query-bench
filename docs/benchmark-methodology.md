@@ -82,8 +82,10 @@ documented environment and dataset configuration.
 Complete successful query rows are converted to a diagnostic fingerprint using the selected
 ordered or multiset comparison mode. Truncated previews do not receive a fingerprint.
 The baseline and candidate fingerprints are compared for each measured
-iteration. Mismatches are counted and displayed. Nonzero floating tolerance can allow
-correctness to pass despite different exact fingerprints. Query result verification
+iteration. Known total row counts are compared even when previews are truncated.
+Mismatches are counted and displayed. Nonzero floating tolerance can allow
+correctness to pass despite different exact fingerprints, but a measured mismatch
+withholds the verified-improvement label. Query result verification
 does not prove semantic equivalence for all possible SQL behavior; it compares
 the returned rows for the executed experiment.
 
@@ -105,7 +107,8 @@ previews are inconclusive. Known nondeterministic operations are unsupported.
 A passing finite suite does not prove mathematical equivalence for every
 possible database. A candidate is labelled a verified improvement only when
 the benchmark has no failures, correctness passes, all measured samples are
-valid, at least two samples per variant exist, the original case passes, and
+valid, at least two samples per variant exist, the original case passes, no
+measured mismatch was detected, and
 the candidate has a positive, lower mean. This is descriptive evidence only.
 
 ## Optional AI proposal workflow
@@ -152,8 +155,7 @@ Summary statistics use worker-observed query duration:
 - Percentage change: `(candidate mean - baseline mean) / baseline mean * 100`
 
 Speedup and percentage change are unavailable for incomplete or invalid
-measurements or a zero baseline mean. A zero candidate mean gives an undefined
-ratio with a nominal -100% change. A speedup ratio greater than 1 indicates a
+measurements, unequal sample counts, or a zero mean for either variant. A speedup ratio greater than 1 indicates a
 lower candidate mean. A negative percentage change means the candidate is faster.
 
 ## Failure handling
@@ -163,9 +165,9 @@ variant, iteration when available, timestamp, and error message.
 
 Setup failures stop query execution for that variant but do not prevent the
 other variant from running. A query failure during a measured iteration is
-recorded and remaining iterations continue. A query timeout aborts the run
-because worker recovery discards its database. Methodology version 2 identifies
-these changes. Older saved reports remain available and can be re-run.
+recorded and remaining iterations continue. A query timeout or worker reset during measurement aborts the run
+because worker recovery discards its database. Methodology version 3 identifies
+the revised result decoding and comparison rules. Older saved reports remain available and can be re-run.
 
 ## Reproducibility
 

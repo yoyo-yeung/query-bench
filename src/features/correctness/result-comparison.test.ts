@@ -173,6 +173,40 @@ describe('ResultComparisonService', () => {
     ).toBe('different')
   })
 
+  it('distinguishes timezone-less timestamps across a DST gap', () => {
+    const columns = [{ name: 'value', dataTypeId: 1114 }]
+    expect(
+      service.compare(
+        result([{ value: '2025-03-09 02:30:00' }], columns),
+        result([{ value: '2025-03-09 03:30:00' }], columns),
+        { mode: 'ordered', floatingTolerance: 0 },
+      ).status,
+    ).toBe('different')
+  })
+
+  it('distinguishes subnormal floats at zero tolerance', () => {
+    const columns = [{ name: 'value', dataTypeId: 701 }]
+    expect(
+      service.compare(
+        result([{ value: 0 }], columns),
+        result([{ value: Number.MIN_VALUE }], columns),
+        {
+          mode: 'ordered',
+          floatingTolerance: 0,
+        },
+      ).status,
+    ).toBe('different')
+  })
+
+  it('rejects decoded rows with missing fields', () => {
+    expect(
+      service.compare(result([{}]), result([{}]), {
+        mode: 'multiset',
+        floatingTolerance: 0,
+      }).status,
+    ).toBe('inconclusive')
+  })
+
   it('marks truncated previews inconclusive', () => {
     const report = service.compare(
       result([{ value: 1 }], undefined, true),

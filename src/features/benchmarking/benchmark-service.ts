@@ -1,5 +1,5 @@
 import {
-  QueryTimeoutError,
+  DatabaseResetError,
   type DatabaseEngineApi,
 } from '../sql-execution/database/database-engine'
 import type { QueryResult } from '../sql-execution/database/protocol'
@@ -92,8 +92,12 @@ export class BenchmarkService {
     const rawMeasurements: BenchmarkRawMeasurement[] = []
     const failures: BenchmarkFailure[] = []
     const abort = () => {
-      void this.baseline.database.cancel()
-      void this.candidate.database.cancel()
+      void this.baseline.database.cancel().catch(() => {
+        // Cancellation already rejects the active operation.
+      })
+      void this.candidate.database.cancel().catch(() => {
+        // Cancellation already rejects the active operation.
+      })
     }
 
     if (options.signal?.aborted) throw new BenchmarkCancelledError()
@@ -371,6 +375,7 @@ export class BenchmarkService {
       }
     }
 
+    throwIfAborted(options.signal)
     const setupSql =
       runtime.variant === 'baseline'
         ? config.baselineSetupSql
@@ -498,13 +503,15 @@ export class BenchmarkService {
         startedAt,
         engineDurationMs: result.durationMs,
         clientElapsedMs: performance.now() - clientStart,
-        rowCount: result.rows.length,
+        rowCount:
+          result.rowCount ??
+          (result.truncated ? undefined : result.rows.length),
         resultFingerprint: result.truncated
           ? undefined
           : fingerprintRows(result, mode),
       }
     } catch (error) {
-      if (error instanceof QueryTimeoutError) throw error
+      if (error instanceof DatabaseResetError) throw error
       return {
         variant: runtime.variant,
         iteration,
@@ -557,9 +564,12 @@ function createSummary(
     if (
       baseline &&
       candidate &&
-      baseline.resultFingerprint !== undefined &&
-      candidate.resultFingerprint !== undefined &&
-      baseline.resultFingerprint !== candidate.resultFingerprint
+      ((baseline.rowCount !== undefined &&
+        candidate.rowCount !== undefined &&
+        baseline.rowCount !== candidate.rowCount) ||
+        (baseline.resultFingerprint !== undefined &&
+          candidate.resultFingerprint !== undefined &&
+          baseline.resultFingerprint !== candidate.resultFingerprint))
     ) {
       resultMismatchCount += 1
     }
@@ -588,8 +598,7 @@ function createSummary(
           testCase.testCase.datasetFingerprint === config.datasetFingerprint &&
           testCase.status === 'passed',
       ) &&
-      (resultMismatchCount === 0 ||
-        config.correctnessConfig.comparison.floatingTolerance > 0) &&
+      resultMismatchCount === 0 &&
       statistics.baseline.validCount >= 2 &&
       statistics.candidate.validCount >= 2 &&
       statistics.baseline.validCount === statistics.baseline.sampleCount &&
@@ -624,7 +633,11 @@ function fingerprintRows(
     JSON.stringify(
       result.columns.map((column) => row[column.name]),
       (_, value: unknown) =>
-        typeof value === 'bigint' ? value.toString() : value,
+        typeof value === 'bigint'
+          ? { bigint: value.toString() }
+          : typeof value === 'number' && !Number.isFinite(value)
+            ? { number: String(value) }
+            : value,
     ),
   )
   if (mode === 'multiset') rows.sort()

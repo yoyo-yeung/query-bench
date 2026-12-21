@@ -64,7 +64,9 @@ export class DatasetService {
     let generatedRows = 0
     const abort = () => {
       worker.cancel()
-      void this.database.cancel()
+      void this.database.cancel().catch(() => {
+        // Cancellation already rejects the active operation.
+      })
     }
 
     if (options.signal?.aborted) {
@@ -122,6 +124,7 @@ export class DatasetService {
         }
       }
 
+      throwIfAborted(options.signal)
       return {
         config,
         fingerprint: calculateDatasetFingerprint(config),
@@ -153,14 +156,19 @@ export class DatasetService {
     return generateDatasetBatch(config, tableName, 0, Math.min(limit, 100))
   }
 
-  async prepareEmpty(input: DatasetConfig): Promise<DatasetGenerationResult> {
+  async prepareEmpty(
+    input: DatasetConfig,
+    options: DatasetGenerationOptions = {},
+  ): Promise<DatasetGenerationResult> {
     const config = DatasetConfigSchema.parse(input)
     const start = performance.now()
     const template = DATASET_TEMPLATES[config.template]
     const rowCounts: DatasetRowCounts = {}
 
+    throwIfAborted(options.signal)
     await this.database.reset()
     for (const statement of template.schemaSql) {
+      throwIfAborted(options.signal)
       await this.database.execute(statement, {
         timeoutMs: 30_000,
         maxRows: 1,

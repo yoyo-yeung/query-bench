@@ -864,7 +864,7 @@ function BenchmarkSummaryView({ run }: { run: BenchmarkRun }) {
           }
         />
         <Metric
-          label="Complete row fingerprint mismatches"
+          label="Measured result mismatches"
           value={String(summary.resultMismatchCount)}
         />
         <Metric

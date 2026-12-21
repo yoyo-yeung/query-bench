@@ -55,6 +55,25 @@ describe('ExecutionPlanService with PGlite', () => {
       allowDestructiveAnalyze: false,
     })
 
+    await engine.execute(
+      'CREATE FUNCTION mutate() RETURNS integer LANGUAGE plpgsql AS $$ BEGIN DELETE FROM plan_items; RETURN 1; END $$',
+      undefined,
+      1,
+    )
+    await expect(
+      service.collect('SELECT mutate()', {
+        mode: 'analyzed',
+        analyzeApproved: true,
+        allowDestructiveAnalyze: false,
+      }),
+    ).rejects.toThrow(/read-only/i)
+    const remaining = await engine.execute(
+      'SELECT count(*)::int AS count FROM plan_items',
+      undefined,
+      1,
+    )
+    expect(remaining.rows[0].count).toBe(2)
+
     expect(estimated.root.operation).toBe('Seq Scan')
     expect(estimated.root.actualRows).toBeUndefined()
     expect(analyzed.root.operation).toBe('Seq Scan')

@@ -129,6 +129,44 @@ test('runs a benchmark', async ({ page }) => {
   expect(run.failures).toHaveLength(0)
   expect(run.summary.baseline.validCount).toBe(3)
   expect(run.summary.candidate.validCount).toBe(3)
+  // Independently recalculate the exported summaries from real measurements.
+  for (const variant of ['baseline', 'candidate'] as const) {
+    const values = run.rawMeasurements
+      .filter(
+        (measurement) =>
+          measurement.variant === variant && measurement.phase === 'measured',
+      )
+      .map((measurement) => {
+        expect(measurement.status).toBe('success')
+        expect(measurement.engineDurationMs).toBeGreaterThanOrEqual(0)
+        return measurement.engineDurationMs ?? Number.NaN
+      })
+      .sort((left, right) => left - right)
+    expect(values).toHaveLength(3)
+    const mean = values.reduce((sum, value) => sum + value, 0) / 3
+    expect(run.summary[variant].meanMs).toBeCloseTo(mean, 10)
+    expect(run.summary[variant].medianMs).toBe(values[1])
+    expect(run.summary[variant].standardDeviationMs).toBeCloseTo(
+      Math.sqrt(
+        values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / 2,
+      ),
+      10,
+    )
+    expect(run.summary[variant].p95Ms).toBeCloseTo(
+      values[1] + 0.9 * (values[2] - values[1]),
+      10,
+    )
+  }
+  const baselineMean = run.summary.baseline.meanMs ?? 0
+  const candidateMean = run.summary.candidate.meanMs ?? 0
+  expect(run.summary.speedupRatio).toBe(
+    baselineMean > 0 && candidateMean > 0 ? baselineMean / candidateMean : null,
+  )
+  expect(run.summary.candidateVerifiedImprovement).toBe(
+    candidateMean > 0 &&
+      candidateMean < baselineMean &&
+      run.summary.resultMismatchCount === 0,
+  )
   console.log(
     'Measured browser benchmark:',
     JSON.stringify({

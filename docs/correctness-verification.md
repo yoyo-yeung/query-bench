@@ -37,12 +37,14 @@ The comparison preserves types and exact numeric precision:
 - Real correctness queries compare PostgreSQL JSON/JSONB output text to preserve
   exact numeric literals. JSONB normalizes object key order in PostgreSQL. JSON
   text differences can conservatively report a mismatch.
-- Arrays and other object values preserve their structure.
+- Real comparison queries preserve PostgreSQL text for decoded composite types,
+  including arrays, to retain array bounds and nested precision.
 
 Normalization limitations:
 
 - Scalar timestamps are requested as PostgreSQL text and normalization preserves
-  microseconds. Array/other composite values still depend on PGlite decoding.
+  microseconds. Composite text comparisons can conservatively report different
+  representations as mismatches.
 - ISO parsing can normalize timezone offsets, but cannot recover original
   timezone metadata.
 - Numeric tolerance is an absolute decimal tolerance. It is not a relative

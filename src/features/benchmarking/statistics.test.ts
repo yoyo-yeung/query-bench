@@ -51,7 +51,7 @@ describe('benchmark statistics', () => {
     })
     expect(calculateSpeedup(100, 0)).toEqual({
       speedupRatio: null,
-      percentageChange: -100,
+      percentageChange: null,
     })
   })
 
@@ -95,5 +95,14 @@ describe('benchmark statistics', () => {
     expect(summary.baseline.meanMs).toBe(20)
     expect(summary.candidate.meanMs).toBe(10)
     expect(summary.speedupRatio).toBe(2)
+    expect(
+      summarizeMeasurements([
+        ...measurements,
+        {
+          ...measurements[2],
+          iteration: 2,
+        },
+      ]).speedupRatio,
+    ).toBeNull()
   })
 })

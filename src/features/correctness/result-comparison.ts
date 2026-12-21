@@ -36,7 +36,17 @@ export class ResultComparisonService {
         new Set(result.columns.map((column) => column.name)).size !==
         result.columns.length,
     )
-    if (baseline.truncated || candidate.truncated || duplicateColumns) {
+    const missingValues = [baseline, candidate].some((result) =>
+      result.rows.some((row) =>
+        result.columns.some((column) => !Object.hasOwn(row, column.name)),
+      ),
+    )
+    if (
+      baseline.truncated ||
+      candidate.truncated ||
+      duplicateColumns ||
+      missingValues
+    ) {
       return {
         status: 'inconclusive',
         mode: config.mode,
@@ -51,7 +61,9 @@ export class ResultComparisonService {
         differingRows: [],
         inconclusiveReason: duplicateColumns
           ? 'Duplicate column names cannot be compared safely. Use unique SQL aliases.'
-          : 'One or more query results were truncated. A complete result is required.',
+          : missingValues
+            ? 'One or more result fields are missing after decoding.'
+            : 'One or more query results were truncated. A complete result is required.',
       }
     }
 
@@ -416,8 +428,10 @@ function compareValues(
       return false
     }
     if (decimalEqual(baselineDecimal, candidateDecimal)) return true
-    return (
-      decimalDifference(baselineDecimal, candidateDecimal) <= floatingTolerance
+    return decimalWithinTolerance(
+      baselineDecimal,
+      candidateDecimal,
+      floatingTolerance,
     )
   }
   if (baseline instanceof Date || candidate instanceof Date) {
@@ -469,20 +483,33 @@ function decimalEqual(left: DecimalValue, right: DecimalValue): boolean {
   return leftCoefficient === rightCoefficient
 }
 
-function decimalDifference(left: DecimalValue, right: DecimalValue): number {
-  const scale = Math.max(left.scale, right.scale)
+function decimalWithinTolerance(
+  left: DecimalValue,
+  right: DecimalValue,
+  tolerance: number,
+): boolean {
+  const limit = parseDecimal(tolerance)
+  if (!limit) return false
+  const scale = Math.max(left.scale, right.scale, limit.scale)
   const leftCoefficient = left.coefficient * 10n ** BigInt(scale - left.scale)
   const rightCoefficient =
     right.coefficient * 10n ** BigInt(scale - right.scale)
   const difference = leftCoefficient - rightCoefficient
   const absolute = difference < 0n ? -difference : difference
-  return Number(absolute) / 10 ** scale
+  return absolute <= limit.coefficient * 10n ** BigInt(scale - limit.scale)
 }
 
 function normaliseDate(value: unknown): string {
   if (value instanceof Date) return value.toISOString().replace(/Z$/, '000Z')
   if (typeof value === 'string') {
-    const parsed = Date.parse(value)
+    // PostgreSQL timestamp without time zone is a wall-clock value.
+    // Parse it on a fixed timeline so DST cannot collapse distinct values.
+    const timestamp = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(
+      value,
+    )
+      ? value.replace(' ', 'T') + 'Z'
+      : value
+    const parsed = Date.parse(timestamp)
     if (Number.isFinite(parsed)) {
       const fraction = /\.(\d+)(?=Z|[+-]\d|$)/.exec(value)?.[1] ?? ''
       return new Date(parsed)

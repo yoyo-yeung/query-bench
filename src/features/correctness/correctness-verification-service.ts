@@ -94,8 +94,12 @@ export class CorrectnessVerificationService {
     }
 
     const abort = () => {
-      void this.baselineDatabase.cancel()
-      void this.candidateDatabase.cancel()
+      void this.baselineDatabase.cancel().catch(() => {
+        // Cancellation already rejects the active operation.
+      })
+      void this.candidateDatabase.cancel().catch(() => {
+        // Cancellation already rejects the active operation.
+      })
     }
     if (options.signal?.aborted) {
       throw new CorrectnessVerificationError(
@@ -148,7 +152,7 @@ export class CorrectnessVerificationService {
         scenario: CorrectnessTestCase['scenario'],
       ) =>
         scenario === 'empty'
-          ? datasetService.prepareEmpty(testCase.datasetConfig)
+          ? datasetService.prepareEmpty(testCase.datasetConfig, datasetOptions)
           : datasetService.generate(testCase.datasetConfig, datasetOptions)
 
       await settleBoth([
@@ -156,6 +160,7 @@ export class CorrectnessVerificationService {
         prepare(this.candidateDatasetService, testCase.scenario),
       ])
 
+      throwIfAborted(options.signal)
       await settleBoth([
         executeSetup(
           this.baselineDatabase,
@@ -169,6 +174,7 @@ export class CorrectnessVerificationService {
         ),
       ])
 
+      throwIfAborted(options.signal)
       const [baselineResult, candidateResult] = await settleBoth([
         executeQuery(this.baselineDatabase, baselineSql, options.timeoutMs),
         executeQuery(this.candidateDatabase, candidateSql, options.timeoutMs),
@@ -338,16 +344,19 @@ export function isSupportedReadOnlyQuery(sql: string): boolean {
 }
 
 export function isNondeterministicQuery(sql: string): boolean {
-  const normalized = stripCommentsAndLiterals(sql)
+  const normalized = stripCommentsAndLiterals(sql, true)
   return /\b(random|gen_random_uuid|now|clock_timestamp|statement_timestamp|transaction_timestamp|current_timestamp|current_date|current_time|timeofday|nextval|currval|setval|txid_current|pg_current_xact_id|pg_advisory_lock|pg_advisory_xact_lock|pg_sleep|set_config)\s*(?:\(\s*\))?/i.test(
     normalized,
   )
 }
 
-function stripCommentsAndLiterals(sql: string): string {
+function stripCommentsAndLiterals(
+  sql: string,
+  preserveIdentifiers = false,
+): string {
   return sql
     .replace(/--.*$/gm, '')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/'(?:''|[^'])*'/g, '')
-    .replace(/"(?:""|[^"])*"/g, '')
+    .replace(/"((?:""|[^"])*)"/g, preserveIdentifiers ? '$1' : '')
 }

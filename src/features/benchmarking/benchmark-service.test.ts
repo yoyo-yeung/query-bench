@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { DatasetService } from '../dataset-generation/dataset-service'
 import { calculateDatasetFingerprint } from '../dataset-generation/generation'
-import type { DatabaseEngineApi } from '../sql-execution/database/database-engine'
+import {
+  DatabaseResetError,
+  type DatabaseEngineApi,
+} from '../sql-execution/database/database-engine'
 import type {
   DatabaseSchema,
   QueryResult,
@@ -117,6 +120,26 @@ describe('BenchmarkService', () => {
     expect(run.summary.candidate.validCount).toBe(2)
   })
 
+  it('aborts when worker recovery discards prepared data', async () => {
+    const baselineDatabase = createDatabase(
+      vi.fn(async () => {
+        throw new DatabaseResetError('worker failed')
+      }),
+    )
+    const candidateDatabase = createDatabase(vi.fn())
+    const service = new BenchmarkService({
+      baselineDatabase,
+      candidateDatabase,
+      baselineDatasetService: createDatasetService(baselineDatabase),
+      candidateDatasetService: createDatasetService(candidateDatabase),
+    })
+    await expect(service.run(config())).rejects.toBeInstanceOf(
+      DatabaseResetError,
+    )
+    expect(baselineDatabase.execute).toHaveBeenCalledTimes(1)
+    expect(candidateDatabase.execute).not.toHaveBeenCalled()
+  })
+
   it('skips all measured queries and plans after variant setup fails', async () => {
     const baselineDatabase = createDatabase(
       vi.fn(async (): Promise<QueryResult> => {
@@ -178,7 +201,45 @@ describe('BenchmarkService', () => {
     ).toHaveLength(4)
     expect(run.summary.baseline.meanMs).toBe(20)
     expect(run.summary.candidate.meanMs).toBe(10)
-    expect(callOrder[0]).toBe('baseline:0')
+    expect(callOrder.slice(0, 6)).toEqual([
+      'baseline:0',
+      'candidate:1',
+      'baseline:2',
+      'candidate:3',
+      'candidate:4',
+      'baseline:5',
+    ])
+  })
+
+  it('counts known result-size differences even for truncated previews', async () => {
+    const database = (rowCount: number): DatabaseEngineApi =>
+      createDatabase(
+        vi.fn(async () => ({
+          rows: [{ answer: 1 }],
+          columns: [{ name: 'answer', dataTypeId: 23 }],
+          truncated: true,
+          rowCount,
+          durationMs: 1,
+        })),
+      )
+    const baselineDatabase = database(20)
+    const candidateDatabase = database(30)
+    const service = new BenchmarkService({
+      baselineDatabase,
+      candidateDatabase,
+      baselineDatasetService: createDatasetService(baselineDatabase),
+      candidateDatasetService: createDatasetService(candidateDatabase),
+    })
+    const run = await service.run(config())
+    expect(run.summary.resultMismatchCount).toBe(2)
+    expect(
+      run.rawMeasurements
+        .filter((m) => m.phase === 'measured')
+        .map((m) => m.rowCount),
+    ).toEqual([20, 30, 30, 20])
+    expect(
+      run.rawMeasurements.every((m) => m.resultFingerprint === undefined),
+    ).toBe(true)
   })
 
   it('cancels benchmark execution', async () => {
