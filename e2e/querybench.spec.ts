@@ -92,7 +92,16 @@ test('loads the application and actual PGlite production assets', async ({
   await openApp(page)
 
   await expect(page.getByRole('heading', { name: 'QueryBench' })).toBeVisible()
-  expect(requests.some((url) => url.includes('openrouter.ai'))).toBe(false)
+  await expect(
+    page.getByRole('heading', { name: 'Optional AI optimisation assistant' }),
+  ).toHaveCount(0)
+  expect(
+    requests.every(
+      (url) =>
+        new URL(url).origin === new URL(page.url()).origin ||
+        url.startsWith('blob:'),
+    ),
+  ).toBe(true)
   await expect(page.getByText('PostgreSQL browser laboratory')).toBeVisible()
   await expect
     .poll(() =>
@@ -383,23 +392,6 @@ test('exports benchmark reports', async ({ page }) => {
   const download = await downloadPromise
 
   expect(download.suggestedFilename()).toMatch(/\.csv$/)
-})
-
-test('handles unavailable AI services', async ({ page }) => {
-  await page.route('**/api/v1/models', async (route) => {
-    await route.fulfill({
-      status: 503,
-      contentType: 'application/json',
-      body: JSON.stringify({ error: 'Unavailable' }),
-    })
-  })
-
-  await openApp(page)
-
-  await page.getByRole('button', { name: 'Refresh free models' }).click()
-  await expect(
-    page.getByText('OpenRouter request failed with HTTP 503.'),
-  ).toBeVisible()
 })
 
 test('runs the join aggregation showcase with one click', async ({ page }) => {

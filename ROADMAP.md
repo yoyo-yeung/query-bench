@@ -44,9 +44,6 @@
 - Duplicate-aware multiset and ordered comparison
 - Exact numeric and normalized date/timestamp handling
 - Read-only and nondeterministic query safeguards
-- Optional OpenRouter proposal workflow
-- Structured model output validation and confirmation gate
-- Free-model availability/pricing validation
 
 ## Phase 5: Analysis and visualization — implemented
 
@@ -67,7 +64,6 @@
 - IndexedDB experiment library
 - Import/export of experiment definitions and results
 - Storage lifecycle and quota handling
-- Optional user-provided OpenRouter integration
 
 ## Release hardening and remaining work
 

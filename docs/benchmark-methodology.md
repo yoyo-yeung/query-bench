@@ -130,17 +130,6 @@ valid, at least two samples per variant exist, the original case passes, no
 measured mismatch was detected, and
 the candidate has a positive, lower mean. This is descriptive evidence only.
 
-## Optional AI proposal workflow
-
-The optional OpenRouter assistant may propose a candidate SQL rewrite and
-optional setup SQL. It receives query context but does not execute tools,
-JavaScript, or browser APIs.
-
-AI expectations are not benchmark measurements. A proposal is shown as
-unverified until the user confirms it, the correctness suite passes, and a
-real benchmark run completes. A candidate is not labelled faster before
-measured execution.
-
 ## Execution plan instrumentation
 
 The benchmark run can capture an estimated plan for each variant using

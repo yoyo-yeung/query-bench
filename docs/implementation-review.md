@@ -5,6 +5,8 @@ covers the repository implementation, documentation, dependency lockfile,
 production build and automated tests. No deployment or repository setting was
 changed.
 
+The AI integration described in this historical review has since been removed.
+
 ## Release assessment
 
 The original application had a working browser-only foundation and genuine

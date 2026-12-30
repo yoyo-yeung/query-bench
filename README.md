@@ -42,8 +42,6 @@ Screenshots are captured from the production build with Playwright.
   cases for the inventory template.
 - Interactive React Flow execution-plan trees, side-by-side plan comparison,
   raw JSON, node details, and deterministic rule-based findings.
-- Optional OpenRouter optimisation proposals with structured output,
-  user confirmation, free-model validation, and per-request approval for baseline SQL and schema.
 
 ## Database experiment examples
 
@@ -63,7 +61,7 @@ also supports experiments such as:
 
 Create or import tables through the SQL workspace, then select **Current workspace tables** in **Benchmark data source**. Enter the baseline and candidate queries, or copy the current SQL editor query into both variants using **Use current workspace query**. Add variant-specific indexes or setup SQL as needed and select **Start benchmark**.
 
-Each run captures the workspace's persistent database state and restores two isolated copies. Correctness checks compare the queries on a fresh copy of this captured data. Workspace snapshots do not include live session state or temporary tables. Reports record the snapshot fingerprint and capture time; another run captures the current workspace again. Snapshot data stays in the browser for the duration of the run. The AI assistant is available for generated synthetic template experiments.
+Each run captures the workspace's persistent database state and restores two isolated copies. Correctness checks compare the queries on a fresh copy of this captured data. Workspace snapshots do not include live session state or temporary tables. Reports record the snapshot fingerprint and capture time; another run captures the current workspace again. Snapshot data stays in the browser for the duration of the run.
 
 ## Architecture
 
@@ -80,7 +78,6 @@ flowchart LR
   BENCH --> PLAN[ExecutionPlanService]
   PLAN --> PG
   CORR --> DB
-  AI[AiAssistantPanel] --> OR[OpenRouter API]
   UI --> IDB[(IndexedDB)]
 ```
 
@@ -94,8 +91,6 @@ The application is organized by feature boundary:
 - `src/features/correctness`: result comparison and controlled verification.
 - `src/features/execution-plans`: plan parsing, comparison, findings,
   visualization.
-- `src/features/ai-assistant`: optional OpenRouter client and confirmation
-  workflow.
 
 ## Browser-only deployment
 
@@ -170,25 +165,6 @@ prove mathematical equivalence for every possible database.
 
 See [correctness verification](docs/correctness-verification.md).
 
-## Optional AI workflow
-
-OpenRouter integration is optional and disabled without a user-provided key.
-The assistant:
-
-1. Requests explicit approval to send the baseline SQL and configured
-   synthetic table/column schema.
-2. Requests structured proposals from `openrouter/free` or another compatible
-   free model.
-3. Validates model output with Zod.
-4. Presents proposals for explicit user confirmation.
-5. Applies candidate SQL/setup only after confirmation.
-6. Requires a separate correctness and performance benchmark run.
-
-Result rows, plans, indexes and correctness reports remain local. API keys
-remain in memory and are never persisted or exported.
-
-See [AI design](docs/ai-design.md).
-
 ## Installation and development
 
 Requirements:
@@ -219,19 +195,16 @@ npm run test:e2e
 Playwright tests run against the production build under `/query-bench/`.
 They cover real PGlite assets, sample database creation, SQL execution,
 benchmarking, plan comparison, incorrect result detection, saved experiment
-restoration, cancellation, report export, and unavailable AI services.
+restoration, cancellation, and report export.
 
 ## Privacy and security
 
-- Database contents stay in the browser. The optional AI workflow sends only
-  explicitly approved baseline SQL and synthetic schema to OpenRouter.
-- Core functionality requires no API key.
-- OpenRouter credentials are supplied by the user and stored only in memory.
+- Database contents and experiment data stay in the browser.
+- The application requires no API key.
 - No credentials are included in frontend assets, logs, exports, or saved
   experiments.
-- AI model output and imported SQL are treated as untrusted.
+- Imported SQL is treated as untrusted.
 - Candidate SQL is restricted to supported read-only statements.
-- The assistant cannot execute tools or JavaScript.
 
 ## Browser and hardware limitations
 
@@ -253,7 +226,6 @@ restoration, cancellation, report export, and unavailable AI services.
 - Larger, configurable benchmark matrices.
 - Richer plan comparison and execution-plan deltas.
 - Result import/export for correctness reports.
-- Optional persisted AI preferences without credentials.
 - Additional browser and hardware reproducibility metadata.
 
 ## Documentation
@@ -263,7 +235,6 @@ restoration, cancellation, report export, and unavailable AI services.
 - [Benchmark methodology](docs/benchmark-methodology.md)
 - [Correctness verification](docs/correctness-verification.md)
 - [Execution plan analysis](docs/execution-plan-analysis.md)
-- [AI design](docs/ai-design.md)
 - [GitHub Pages deployment](docs/deployment.md)
 - [Testing](docs/testing.md)
 - [Implementation review](docs/implementation-review.md)

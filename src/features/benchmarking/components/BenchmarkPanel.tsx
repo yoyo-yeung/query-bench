@@ -13,14 +13,12 @@ import { isSupportedReadOnlyQuery } from '../../correctness/correctness-verifica
 import { SqlEditor } from '../../sql-execution/components/SqlEditor'
 import { DatasetService } from '../../dataset-generation/dataset-service'
 
-import { AiAssistantPanel } from '../../ai-assistant/components/AiAssistantPanel'
 import { useTheme } from '../../../app/theme-context'
 import { calculateDatasetFingerprint } from '../../dataset-generation/generation'
 import {
   DatasetConfigSchema,
   type DatasetConfig,
 } from '../../dataset-generation/types'
-import { DATASET_TEMPLATES } from '../../dataset-generation/templates'
 import {
   createDefaultCorrectnessConfig,
   type CorrectnessReport,
@@ -902,34 +900,6 @@ export function BenchmarkPanel({
             />
           </Suspense>
         </div>
-      ) : null}
-
-      {source === 'generated' ? (
-        <AiAssistantPanel
-          schema={DATASET_TEMPLATES[config.datasetConfig.template].tables.map(
-            (table) => ({
-              schemaName: 'public',
-              tableName: table.name,
-              tableType: 'BASE TABLE',
-              columns: table.columns.map((column, index) => ({
-                name: column.name,
-                dataType: column.type,
-                isNullable: column.nullable,
-                defaultValue: null,
-                ordinalPosition: index + 1,
-              })),
-            }),
-          )}
-          baselineSql={config.baselineSql}
-          onApplyProposal={(proposal) => {
-            setConfig((current) => ({
-              ...current,
-              candidateSql: proposal.candidateSql,
-              candidateSetupSql: proposal.setupSql ?? '',
-            }))
-            setStatus('AI proposal applied; run benchmark to verify')
-          }}
-        />
       ) : null}
 
       {history.length > 0 ? (
